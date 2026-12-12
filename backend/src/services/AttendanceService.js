@@ -2,6 +2,7 @@ import { ERROR_CODES } from '@payroll/shared';
 import Decimal from 'decimal.js';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
+import { getLopBasisDays } from '../engine/payrollEngine.js';
 import { AppError, NotFoundError, ValidationError } from '../models/errors.js';
 import { AttendanceRepository } from '../repositories/AttendanceRepository.js';
 import { CompanyRepository } from '../repositories/CompanyRepository.js';
@@ -16,7 +17,7 @@ export function getDaysInMonth(month, year) {
  * Pure attendance day-calculation helper using Decimal.js.
  * Enforces non-negative bounds and caps against daysInMonth.
  */
-export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PAID') {
+export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PAID', basisDays = daysInMonth) {
   const maxDays = new Decimal(daysInMonth);
   const present = new Decimal(raw.presentDays ?? 0);
   const paidLeave = new Decimal(raw.paidLeaveDays ?? 0);
@@ -55,7 +56,7 @@ export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PA
       };
     }
   } else {
-    lop = Decimal.max(new Decimal(0), maxDays.minus(payable));
+    lop = Decimal.max(new Decimal(0), new Decimal(basisDays).minus(payable));
   }
 
   const ncp = lop;
@@ -71,6 +72,16 @@ export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PA
     ncpDays: ncp.toFixed(2),
     payableDays: payable.toFixed(2),
   };
+}
+
+export function normalizeLegacyAttendance(entry, daysInMonth, basisDays) {
+  if (entry.source !== 'MANUAL') return entry;
+  const oldAutoLop = Decimal.max(0, new Decimal(daysInMonth).minus(entry.payableDays));
+  if (!new Decimal(entry.lopDays).eq(oldAutoLop) || !new Decimal(entry.ncpDays).eq(oldAutoLop)) {
+    return entry;
+  }
+  const lop = Decimal.max(0, new Decimal(basisDays).minus(entry.payableDays)).toFixed(2);
+  return { ...entry, lopDays: lop, ncpDays: lop };
 }
 
 export function parseAttendanceSheet(buffer, fileName, headerRowIndex = 1) {
@@ -132,6 +143,7 @@ export class AttendanceService {
     if (!company) throw new NotFoundError('Company');
 
     const daysInMonth = getDaysInMonth(month, year);
+    const basisDays = getLopBasisDays(company.payrollPolicy?.lopBasis, daysInMonth).toNumber();
     const run = await this.attendanceRepo.findRun(auth, companyId, month, year);
     const templates = await this.attendanceRepo.listTemplates(auth, companyId);
     const employees = await this.employeeRepo.listScoped(auth, companyId, { status: 'ACTIVE' });
@@ -142,7 +154,10 @@ export class AttendanceService {
     const entryByEmp = new Map(existingEntries.map((e) => [e.employeeId, e]));
 
     const rows = employees.map((emp) => {
-      const saved = entryByEmp.get(emp.id);
+      const entry = entryByEmp.get(emp.id);
+      const saved = entry && run?.status !== 'LOCKED'
+        ? normalizeLegacyAttendance(entry, daysInMonth, basisDays)
+        : entry;
       return {
         employeeId: emp.id,
         employeeCode: emp.employeeCode,
@@ -165,6 +180,8 @@ export class AttendanceService {
       month,
       year,
       daysInMonth,
+      basisDays,
+      weeklyOffPolicy: company.payrollPolicy?.weeklyOffPolicy ?? 'PAID',
       runStatus: run?.status ?? 'DRAFT',
       defaultTemplate: templates.find((t) => t.isDefault) ?? templates[0] ?? null,
       templates,
@@ -206,6 +223,7 @@ export class AttendanceService {
     const errors = [];
     const validEntries = [];
     const weeklyOffPolicy = company.payrollPolicy?.weeklyOffPolicy ?? 'PAID';
+    const basisDays = getLopBasisDays(company.payrollPolicy?.lopBasis, daysInMonth);
 
     for (const row of parsed.rows) {
       const empCode = String(row.data[columnMapping.employeeCode] ?? '').trim();
@@ -262,7 +280,7 @@ export class AttendanceService {
         continue;
       }
 
-      const computed = computeAttendanceMetrics(rawMetrics, daysInMonth, weeklyOffPolicy);
+      const computed = computeAttendanceMetrics(rawMetrics, daysInMonth, weeklyOffPolicy, basisDays);
       if (computed.error) {
         errors.push({
           rowNumber: row.rowNumber,
@@ -333,12 +351,13 @@ export class AttendanceService {
     }
 
     const weeklyOffPolicy = company.payrollPolicy?.weeklyOffPolicy ?? 'PAID';
+    const basisDays = getLopBasisDays(company.payrollPolicy?.lopBasis, daysInMonth);
     const normalized = [];
     const rowErrors = [];
 
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
-      const computed = computeAttendanceMetrics(entry, daysInMonth, weeklyOffPolicy);
+      const computed = computeAttendanceMetrics(entry, daysInMonth, weeklyOffPolicy, basisDays);
       if (computed.error) {
         rowErrors.push({ index: i, employeeId: entry.employeeId, error: computed.error });
         continue;

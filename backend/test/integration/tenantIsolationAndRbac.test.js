@@ -552,9 +552,16 @@ describe('Phase 1 API: Auth, RBAC, Multi-Tenant Isolation & Bulk Import', () => 
       });
 
     expect(createRes.status).toBe(201);
+    expect(createRes.body.data.uan).toBe('100900100001');
     expect(createRes.body.data.uanMasked).toBe('********0001');
     expect(createRes.body.data.bankAccountMasked).toBe('********1111');
     expect(createRes.body.data.uanEncrypted).toBeUndefined();
+
+    const listRes = await agentA.get(`/api/v1/companies/${COMPANY_A_ID}/employees`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.find((employee) => employee.id === createRes.body.data.id).uan).toBe(
+      '100900100001',
+    );
 
     const csvPayload = [
       'employee_code,name,gender,dob,doj,uan,branch_code',

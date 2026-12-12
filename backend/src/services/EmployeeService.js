@@ -82,7 +82,7 @@ export class EmployeeService {
 
   async listEmployees(auth, companyId, filter = {}) {
     const rows = await this.employeeRepo.listScoped(auth, companyId, filter);
-    return rows.map((r) => mapEmployeeToDTO(r, false));
+    return rows.map((r) => mapEmployeeToDTO(r, true));
   }
 
   async getEmployee(auth, companyId, employeeId) {
@@ -90,8 +90,7 @@ export class EmployeeService {
     if (!row) {
       throw new NotFoundError('Employee');
     }
-    const canViewUan = auth.role === 'ADMIN' || auth.role === 'CONSULTANT';
-    return mapEmployeeToDTO(row, canViewUan);
+    return mapEmployeeToDTO(row, true);
   }
 
   async createEmployee(auth, companyId, input) {
@@ -135,7 +134,7 @@ export class EmployeeService {
       },
     });
 
-    return mapEmployeeToDTO(created, false);
+    return mapEmployeeToDTO(created, true);
   }
 
   async updateEmployee(auth, companyId, employeeId, input) {
@@ -178,7 +177,7 @@ export class EmployeeService {
       },
     });
 
-    return mapEmployeeToDTO(updated, false);
+    return mapEmployeeToDTO(updated, true);
   }
 
   async processExit(auth, companyId, employeeId, input) {
@@ -211,7 +210,7 @@ export class EmployeeService {
       reason: input.exitReason,
     });
 
-    return mapEmployeeToDTO(updated, false);
+    return mapEmployeeToDTO(updated, true);
   }
 
   async bulkImport(auth, companyId, fileBuffer, fileName) {

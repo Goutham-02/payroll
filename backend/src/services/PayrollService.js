@@ -1,7 +1,7 @@
 import { ERROR_CODES } from '@payroll/shared';
 import Decimal from 'decimal.js';
 import { getEsiContributionPeriod } from '../engine/esiPeriod.js';
-import { calculateEmployeePayroll } from '../engine/payrollEngine.js';
+import { calculateEmployeePayroll, getLopBasisDays } from '../engine/payrollEngine.js';
 import { applyStatutoryRounding as applyDecimalStatutoryRounding } from '../engine/rounding.js';
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../models/errors.js';
 import { AdjustmentRepository } from '../repositories/AdjustmentRepository.js';
@@ -10,7 +10,7 @@ import { CompanyRepository } from '../repositories/CompanyRepository.js';
 import { EmployeeRepository } from '../repositories/EmployeeRepository.js';
 import { PayrollRepository } from '../repositories/PayrollRepository.js';
 import { ReportRepository } from '../repositories/ReportRepository.js';
-import { getDaysInMonth } from './AttendanceService.js';
+import { getDaysInMonth, normalizeLegacyAttendance } from './AttendanceService.js';
 import { AuditService } from './AuditService.js';
 import { StatutoryService } from './StatutoryService.js';
 
@@ -163,6 +163,10 @@ export class PayrollService {
       if (!salary) continue;
 
       let attendance = attendanceByEmp.get(emp.id);
+      const basisDays = getLopBasisDays(company.payrollPolicy?.lopBasis, daysInMonth);
+      if (attendance) {
+        attendance = normalizeLegacyAttendance(attendance, daysInMonth, basisDays);
+      }
       if (!attendance) {
         // Default attendance bounded by mid-month joining/exit dates
         const effStart = emp.doj > monthStartIso ? Number(emp.doj.slice(8, 10)) : 1;
@@ -171,7 +175,7 @@ export class PayrollService {
             ? Number(emp.doe.slice(8, 10))
             : daysInMonth;
         const payable = Math.max(0, effEnd - effStart + 1);
-        const lop = Math.max(0, daysInMonth - payable);
+        const lop = Math.max(0, basisDays.toNumber() - payable);
         attendance = {
           daysInMonth: String(daysInMonth),
           payableDays: String(payable),

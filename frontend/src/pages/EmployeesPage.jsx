@@ -130,8 +130,8 @@ export function EmployeesPage() {
         cell: (info) => <span className="font-medium text-google-text">{info.getValue()}</span>,
       }),
       columnHelper.accessor('doj', { header: 'DOJ' }),
-      columnHelper.accessor('uanMasked', {
-        header: 'UAN (Masked)',
+      columnHelper.accessor('uan', {
+        header: 'UAN',
         cell: (info) => <span className="font-mono text-xs">{info.getValue() ?? '—'}</span>,
       }),
       columnHelper.accessor('esiIpNumber', {

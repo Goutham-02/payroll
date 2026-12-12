@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeAttendanceMetrics,
   getDaysInMonth,
+  normalizeLegacyAttendance,
   parseAttendanceSheet,
 } from '../../src/services/AttendanceService.js';
 
@@ -44,6 +45,21 @@ describe('Attendance calculations and spreadsheet parsing', () => {
     );
     expect(res.payableDays).toBe('22.00');
     expect(res.lopDays).toBe('8.00');
+  });
+
+  it('uses the wage basis for automatic LOP and NCP while retaining calendar validation', () => {
+    const partial = computeAttendanceMetrics({ presentDays: 25 }, 30, 'PAID', 26);
+    expect(partial.lopDays).toBe('1.00');
+    expect(partial.ncpDays).toBe('1.00');
+    expect(computeAttendanceMetrics({ presentDays: 30 }, 30, 'PAID', 26).ncpDays).toBe('0.00');
+    expect(computeAttendanceMetrics({ presentDays: 27 }, 28, 'PAID', 30).ncpDays).toBe('3.00');
+    expect(computeAttendanceMetrics({ presentDays: 25, lopDays: 2 }, 30, 'PAID', 26).ncpDays).toBe('2.00');
+  });
+
+  it('corrects legacy automatic manual entries and preserves imported LOP values', () => {
+    const entry = { source: 'MANUAL', payableDays: '25.00', lopDays: '5.00', ncpDays: '5.00' };
+    expect(normalizeLegacyAttendance(entry, 30, 26).ncpDays).toBe('1.00');
+    expect(normalizeLegacyAttendance({ ...entry, source: 'IMPORT' }, 30, 26).ncpDays).toBe('5.00');
   });
 
   it('parses CSV attendance sheets with custom headerRowIndex', () => {

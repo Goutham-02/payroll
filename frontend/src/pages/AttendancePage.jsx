@@ -49,6 +49,7 @@ export function AttendancePage() {
   }, [data]);
 
   const daysInMonth = data?.daysInMonth ?? 30;
+  const basisDays = data?.basisDays ?? daysInMonth;
   const isLocked = data?.runStatus === 'LOCKED';
 
   const previewMutation = useMutation({
@@ -156,8 +157,8 @@ export function AttendancePage() {
         const pl = Number(next.paidLeaveDays || 0);
         const wo = Number(next.weeklyOffDays || 0);
         const h = Number(next.holidayDays || 0);
-        const payable = p + pl + wo + h;
-        const lop = Math.max(0, daysInMonth - payable);
+        const payable = p + pl + (data?.weeklyOffPolicy === 'UNPAID' ? 0 : wo) + h;
+        const lop = Math.max(0, basisDays - payable);
         return {
           ...next,
           payableDays: payable.toFixed(2),
@@ -177,7 +178,7 @@ export function AttendancePage() {
           </h1>
           <p className="mt-1 text-sm text-google-textMuted">
             Period: {String(selectedMonth).padStart(2, '0')}/{selectedYear} · Calendar days:{' '}
-            {daysInMonth} · Run status:{' '}
+            {daysInMonth} · Wage basis: {basisDays} days · Run status:{' '}
             <StatusPill tone={isLocked ? 'red' : 'blue'}>{data?.runStatus ?? 'DRAFT'}</StatusPill>
           </p>
         </div>
