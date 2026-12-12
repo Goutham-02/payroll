@@ -16,6 +16,7 @@ import { PayrollRunPage } from './pages/PayrollRunPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SalaryPage } from './pages/SalaryPage';
 import { StatutoryPage } from './pages/StatutoryPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { UsersPage } from './pages/UsersPage';
 import { VerificationPage } from './pages/VerificationPage';
 
@@ -48,6 +49,7 @@ function ProtectedRoutes() {
       <AppShell>
         <Routes>
           <Route path="/" element={<DashboardPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/companies" element={<CompaniesPage />} />
           <Route path="/employees" element={<EmployeesPage />} />
           <Route path="/salary" element={<SalaryPage />} />

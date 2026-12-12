@@ -199,7 +199,7 @@ describe('Golden Acceptance Test: Paysheet Nov 2026 (NANDI MARKETING, TUMKUR)', 
 
     // 3. Run real PaysheetXlsxGenerator
     const generator = new PaysheetXlsxGenerator();
-    const { buffer } = await generator.generate({
+    const context = {
       company,
       run,
       lines,
@@ -207,7 +207,35 @@ describe('Golden Acceptance Test: Paysheet Nov 2026 (NANDI MARKETING, TUMKUR)', 
       statutoryConfig,
       headcount: { lastMonthBalance: 11, leftEmployeesCount: 0, addNewCount: 0 },
       recentLeftEmployees,
+    };
+    const { buffer } = await generator.generate(context);
+    const preview = generator.preview(context);
+    for (const [tab, reference, startRow] of [
+      ['paysheet', refPay, 7], ['epf', refPf, 6], ['esi', refEsi, 6],
+    ]) {
+      expect(preview[tab].rows).toHaveLength(11);
+      preview[tab].rows.forEach((row, index) => {
+        row.forEach((value, col) => {
+          const cell = reference.getCell(startRow + index, col + 1);
+          expect(String(value), `${tab} ${cell.address}`).toBe(String(cell.formula ? cell.result : cell.value));
+        });
+      });
+    }
+    expect(preview.paysheet.total.at(-1)).toBe(131424);
+    expect(preview.epf.summary.at(-1)[1]).toBe(25306);
+    expect(preview.esi.summary.at(-1)[1]).toBe(5792);
+
+    const uncovered = generator.preview({
+      ...context,
+      lines: lines.map((line) => ({ ...line, formulaTrailJson: {
+        ...line.formulaTrailJson, epf: { applicable: false }, esi: { covered: false },
+      } })),
     });
+    for (const tab of ['epf', 'esi']) {
+      expect(uncovered[tab].rows).toEqual([]);
+      expect(uncovered[tab].total.at(-1)).toBe(0);
+      expect(uncovered[tab].summary.at(-1)[1]).toBe(0);
+    }
 
     const genWb = new ExcelJS.Workbook();
     await genWb.xlsx.load(buffer);

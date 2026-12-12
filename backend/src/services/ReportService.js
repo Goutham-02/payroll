@@ -59,7 +59,7 @@ export class ReportService {
     return file;
   }
 
-  async generateReport(auth, companyId, month, year, reportType) {
+  async loadReportContext(auth, companyId, month, year, reportType) {
     const company = await this.companyRepo.findByIdScoped(auth, companyId);
     if (!company) {
       throw new NotFoundError('Company');
@@ -67,6 +67,8 @@ export class ReportService {
 
     const run = await this.payrollRepo.findRun(auth, companyId, month, year);
     const lines = run ? await this.payrollRepo.listLinesForRun(auth, companyId, run.id) : [];
+
+    if (!reportType && (!run || run.status === 'DRAFT' || !lines.length)) return null;
 
     const [branches, rawEmployees, previousRun] = await Promise.all([
       this.companyRepo.listBranches(auth, companyId),
@@ -80,14 +82,16 @@ export class ReportService {
       employeesById.set(dto.id, dto);
     }
 
-    const preFlight = validateReportPreFlight(reportType, { run, lines, employeesById });
-    if (!preFlight.valid) {
-      throw new AppError(
-        422,
-        ERROR_CODES.VALIDATION_ERROR,
-        `Pre-flight validation failed for ${reportType}`,
-        { blockingIssues: preFlight.blockingIssues },
-      );
+    if (reportType) {
+      const preFlight = validateReportPreFlight(reportType, { run, lines, employeesById });
+      if (!preFlight.valid) {
+        throw new AppError(
+          422,
+          ERROR_CODES.VALIDATION_ERROR,
+          `Pre-flight validation failed for ${reportType}`,
+          { blockingIssues: preFlight.blockingIssues },
+        );
+      }
     }
 
     const branchesById = new Map(branches.map((b) => [b.id, b]));
@@ -161,8 +165,7 @@ export class ReportService {
       }
     }
 
-    const generator = getReportGenerator(reportType);
-    const { buffer, fileName, mimeType } = await generator.generate({
+    return {
       company,
       run,
       lines,
@@ -171,7 +174,18 @@ export class ReportService {
       statutoryConfig,
       headcount,
       recentLeftEmployees,
-    });
+    };
+  }
+
+  async previewWorkbook(auth, companyId, month, year) {
+    const context = await this.loadReportContext(auth, companyId, month, year);
+    return context ? getReportGenerator('PAYSHEET_XLSX').preview(context) : null;
+  }
+
+  async generateReport(auth, companyId, month, year, reportType) {
+    const context = await this.loadReportContext(auth, companyId, month, year, reportType);
+    const { run } = context;
+    const { buffer, fileName, mimeType } = await getReportGenerator(reportType).generate(context);
 
     const checksumSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
 

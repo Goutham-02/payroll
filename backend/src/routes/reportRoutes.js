@@ -7,9 +7,9 @@ import { validateBody, validateParams, validateQuery } from '../middleware/valid
 
 const companyParam = z.object({ companyId: uuidSchema });
 const reportParam = z.object({ companyId: uuidSchema, reportId: uuidSchema });
-const listQuery = z.object({
-  month: z.coerce.number().int().min(1).max(12).optional(),
-  year: z.coerce.number().int().min(2000).max(2100).optional(),
+const periodQuery = z.object({
+  month: z.coerce.number().int().min(1).max(12),
+  year: z.coerce.number().int().min(2000).max(2100),
 });
 
 export function createReportRoutes(authMiddleware, controller = new ReportController()) {
@@ -17,7 +17,8 @@ export function createReportRoutes(authMiddleware, controller = new ReportContro
 
   router.use(authMiddleware, validateParams(companyParam), requireCompanyParam('companyId'));
 
-  router.get('/', validateQuery(listQuery), controller.list);
+  router.get('/', validateQuery(periodQuery.partial()), controller.list);
+  router.get('/preview', validateQuery(periodQuery), controller.preview);
   router.get('/:reportId/download', validateParams(reportParam), controller.download);
 
   router.post(

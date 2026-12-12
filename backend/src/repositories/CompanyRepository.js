@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import {
   branches,
   companies,
@@ -213,13 +213,14 @@ export class CompanyRepository extends ScopedRepository {
   }
 
   async listPendingPayrollForMonth(auth, month, year) {
-    const allCompanies = await this.listScoped(auth);
-    const pendingRows = await this.db
+    const firms = await this.db
       .select({
         id: companies.id,
         name: companies.name,
         state: companies.state,
         pan: companies.pan,
+        isActive: companies.isActive,
+        hasRun: sql`coalesce(${payrollRuns.status} <> 'DRAFT', false)`,
       })
       .from(companies)
       .leftJoin(
@@ -230,20 +231,17 @@ export class CompanyRepository extends ScopedRepository {
           eq(payrollRuns.year, year),
         ),
       )
-      .where(
-        and(
-          this.companyScope(auth, companies.id),
-          eq(companies.isActive, true),
-          or(isNull(payrollRuns.id), eq(payrollRuns.status, 'DRAFT')),
-        ),
-      )
+      .where(this.companyScope(auth, companies.id))
       .orderBy(asc(companies.name));
 
     return {
-      totalCompanies: allCompanies.length,
+      totalCompanies: firms.length,
       month,
       year,
-      pendingCompanies: pendingRows,
+      firms,
+      pendingCompanies: firms
+        .filter((firm) => firm.isActive && !firm.hasRun)
+        .map(({ id, name, state, pan }) => ({ id, name, state, pan })),
     };
   }
 }

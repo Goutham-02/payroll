@@ -339,6 +339,12 @@ describe('Phase 5: Report Generation, Pre-flight, Locking & Tenant Isolation', (
     const crossList = await cons.get(`/api/v1/companies/${COMPANY_B_ID}/reports?month=11&year=2026`);
     expect(crossList.status).toBe(403);
 
+    const previewUrl = `/api/v1/companies/${COMPANY_A_ID}/reports/preview?month=11&year=2026`;
+    expect((await cons.get(previewUrl.replace(COMPANY_A_ID, COMPANY_B_ID))).status).toBe(403);
+    const emptyPreview = await cons.get(previewUrl);
+    expect(emptyPreview.status).toBe(200);
+    expect(emptyPreview.body.data).toBeNull();
+
     // Pre-flight refuses before run exists
     const preCalcFail = await cons
       .post(`/api/v1/companies/${COMPANY_A_ID}/reports/generate`)
@@ -348,6 +354,13 @@ describe('Phase 5: Report Generation, Pre-flight, Locking & Tenant Isolation', (
 
     // Calculate, verify, approve, lock run
     await cons.post(`/api/v1/companies/${COMPANY_A_ID}/payroll/calculate`).send({ month: 11, year: 2026 });
+    const before = await cons.get(previewUrl);
+    store.attendance[0].payableDays = '20.00';
+    await cons.post(`/api/v1/companies/${COMPANY_A_ID}/payroll/recalculate`)
+      .send({ month: 11, year: 2026 }).expect(200);
+    const after = await cons.get(previewUrl);
+    expect(after.body.data.paysheet.total.at(-1)).toBeLessThan(before.body.data.paysheet.total.at(-1));
+    expect(after.body.data.paysheet.rows[0][4]).toBe(20);
     await cons.post(`/api/v1/companies/${COMPANY_A_ID}/payroll/verify`).send({ month: 11, year: 2026 });
     await cons.post(`/api/v1/companies/${COMPANY_A_ID}/payroll/approve`).send({ month: 11, year: 2026 });
     await cons.post(`/api/v1/companies/${COMPANY_A_ID}/payroll/lock`).send({ month: 11, year: 2026 });
@@ -355,6 +368,12 @@ describe('Phase 5: Report Generation, Pre-flight, Locking & Tenant Isolation', (
     // Mutate live salary & employee name AFTER lock — locked reports MUST use stored payroll_lines!
     store.employees[0].name = 'Mutated Live Name';
     store.salariesByEmp.get(EMP_A1_ID).components[0].amount = '99999.00';
+
+    const preview = await cons.get(previewUrl);
+    expect(preview.status).toBe(200);
+    expect(preview.body.data.paysheet.rows[0][3]).toBe('Emp Snapshot Name');
+    expect(preview.body.data.paysheet.rows[0][5]).toBe(12600);
+    expect(store.reports).toHaveLength(0);
 
     const genPayRes = await cons
       .post(`/api/v1/companies/${COMPANY_A_ID}/reports/generate`)
@@ -390,8 +409,19 @@ describe('Phase 5: Report Generation, Pre-flight, Locking & Tenant Isolation', (
       .send({ month: 11, year: 2026, reportType: 'ESIC_XLS' });
     expect(genEsic.status).toBe(201);
 
-    // Audit log recorded all 3 report generations
+    for (const [reportType, sheetName] of [
+      ['EPF_CALC_XLSX', 'EPF Calculation'], ['ESI_CALC_XLSX', 'ESI Calculation'],
+    ]) {
+      const generated = await cons.post(`/api/v1/companies/${COMPANY_A_ID}/reports/generate`)
+        .send({ month: 11, year: 2026, reportType }).expect(201);
+      const savedFile = store.reports.find((file) => file.id === generated.body.data.id);
+      const calculation = new ExcelJS.Workbook();
+      await calculation.xlsx.load(savedFile.fileContent);
+      expect(calculation.worksheets.map((sheet) => sheet.name)).toEqual([sheetName]);
+    }
+
+    // Each explicit generation is archived and audited once.
     const reportAudits = store.auditLogs.filter((l) => l.action === 'REPORT_GENERATE');
-    expect(reportAudits).toHaveLength(3);
+    expect(reportAudits).toHaveLength(5);
   });
 });

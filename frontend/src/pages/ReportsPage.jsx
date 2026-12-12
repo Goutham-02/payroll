@@ -1,43 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  AlertTriangle,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  History,
-  ShieldCheck,
-} from 'lucide-react';
+import { AlertTriangle, Download, History } from 'lucide-react';
 import { useState } from 'react';
-import { Button, Card, StatusPill } from '../components/ui/Primitives';
+import { Link, useSearchParams } from 'react-router-dom';
+import { WorkbookPreview } from '../components/WorkbookPreview';
+import { Button, Card } from '../components/ui/Primitives';
+import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../hooks/useWorkspace';
+import { usePeriodReports } from '../hooks/usePeriodReports';
 import { ApiClientError, apiDownload, apiRequest } from '../lib/apiClient';
 
-const PRIMARY_REPORTS = [
-  {
-    reportType: 'PAYSHEET_XLSX',
-    title: 'Combined Paysheet, PF & ESI Workbook (.xlsx)',
-    subtitle:
-      'Three-sheet Form-T workbook ("Paysheet" landscape + "PF" portrait w/ A/c 1, 10, 2, 21 + "ESI" portrait) with live Excel formulas and cross-sheet links.',
-    badge: '3 Sheets (.xlsx)',
-    icon: FileSpreadsheet,
-  },
-  {
-    reportType: 'EPFO_ECR_TXT',
-    title: 'EPFO ECR 2.0 Upload File (.txt)',
-    subtitle:
-      'Headerless #~# delimited statutory upload file (11 integer fields, character-set checked, duplicate UANs blocked).',
-    badge: 'ECR 2.0 (.txt)',
-    icon: FileText,
-  },
-  {
-    reportType: 'ESIC_XLS',
-    title: 'ESIC Monthly Contribution File (.xls)',
-    subtitle:
-      'Legacy Excel 97–2003 (BIFF8) upload file with IP Number, Days, Total Wages, Zero-Wage Reason Code & Last Working Day (dd/mm/yyyy).',
-    badge: 'BIFF8 (.xls)',
-    icon: FileSpreadsheet,
-  },
-];
+const tabs = ['paysheet', 'epf', 'esi'];
+const downloads = {
+  paysheet: [],
+  epf: [
+    ['EPF_CALC_XLSX', 'EPF calculation (.xlsx)'],
+    ['EPFO_ECR_TXT', 'ECR upload (.txt)'],
+  ],
+  esi: [
+    ['ESI_CALC_XLSX', 'ESI calculation (.xlsx)'],
+    ['ESIC_XLS', 'ESIC upload (.xls)'],
+  ],
+};
 
 function formatBytes(bytes) {
   if (!bytes) return '0 B';
@@ -53,17 +36,23 @@ export function ReportsPage() {
   const [blockingIssues, setBlockingIssues] = useState([]);
   const [generatingType, setGeneratingType] = useState(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear],
-    queryFn: () =>
-      apiRequest(
-        `/companies/${selectedCompanyId}/reports?month=${selectedMonth}&year=${selectedYear}`,
-      ),
-    enabled: Boolean(selectedCompanyId),
-  });
-
+  const { user } = useAuth();
+  const canGenerate = ['ADMIN', 'CONSULTANT'].includes(user.role);
+  const [params, setParams] = useSearchParams();
+  const tab = tabs.includes(params.get('tab')) ? params.get('tab') : 'paysheet';
+  const { data, isLoading, error: periodError } = usePeriodReports();
   const run = data?.run;
   const files = data?.files ?? [];
+  const calculated = Boolean(run && run.status !== 'DRAFT');
+  const preview = useQuery({
+    queryKey: ['report-preview', selectedCompanyId, selectedMonth, selectedYear],
+    queryFn: () =>
+      apiRequest(
+        `/companies/${selectedCompanyId}/reports/preview?month=${selectedMonth}&year=${selectedYear}`,
+      ),
+    enabled: calculated,
+    staleTime: 0,
+  });
 
   const generateMutation = useMutation({
     mutationFn: async (reportType) => {
@@ -76,6 +65,10 @@ export function ReportsPage() {
           reportType,
         }),
       });
+      void queryClient.invalidateQueries({
+        queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear],
+      });
+      void queryClient.invalidateQueries({ queryKey: ['payroll-history', selectedCompanyId] });
       await apiDownload(
         `/companies/${selectedCompanyId}/reports/${report.id}/download`,
         report.fileName,
@@ -86,9 +79,6 @@ export function ReportsPage() {
       setErrorBanner(null);
       setBlockingIssues([]);
       setGeneratingType(null);
-      void queryClient.invalidateQueries({
-        queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear],
-      });
     },
     onError: (err) => {
       setGeneratingType(null);
@@ -116,30 +106,20 @@ export function ReportsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-normal tracking-tight text-google-text">
-            Statutory &amp; Paysheet Reports
-          </h1>
-          <p className="mt-1 text-sm text-google-textMuted">
-            Generate pre-flight validated statutory uploads and Excel paysheets from calculated or
-            locked payroll snapshots.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <StatusPill tone={run?.status === 'LOCKED' ? 'success' : run ? 'info' : 'neutral'}>
-            {run ? `Run Status: ${run.status}` : 'Run Not Calculated'}
-          </StatusPill>
-          {run?.status === 'LOCKED' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-google-surfaceAlt px-3 py-1 text-xs font-medium text-google-text">
-              <ShieldCheck className="h-3.5 w-3.5 text-google-green" />
-              Reading Immutable Snapshot
-            </span>
-          )}
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
+        {canGenerate && calculated && (
+          <Button
+            disabled={generateMutation.isPending}
+            onClick={() => generateMutation.mutate('PAYSHEET_XLSX')}
+          >
+            <Download size={16} />
+            {generatingType === 'PAYSHEET_XLSX'
+              ? 'Preparing workbook…'
+              : 'Download payroll workbook (.xlsx)'}
+          </Button>
+        )}
       </div>
-
       {errorBanner && (
         <div
           role="alert"
@@ -161,53 +141,90 @@ export function ReportsPage() {
         </div>
       )}
 
-      <div className="grid gap-4 md:grid-cols-3">
-        {PRIMARY_REPORTS.map((item) => {
-          const Icon = item.icon;
-          const isBusy = generateMutation.isPending && generatingType === item.reportType;
-          return (
-            <Card key={item.reportType} className="flex flex-col justify-between gap-4 p-5">
-              <div>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-google-blueSoft text-google-blue">
-                    <Icon className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <StatusPill tone="info">{item.badge}</StatusPill>
-                </div>
-                <h2 className="mt-4 text-base font-medium text-google-text">{item.title}</h2>
-                <p className="mt-1.5 text-xs leading-relaxed text-google-textMuted">
-                  {item.subtitle}
-                </p>
-              </div>
-
-              <Button
-                type="button"
-                variant="primary"
-                disabled={!selectedCompanyId || !run || run.status === 'DRAFT' || generateMutation.isPending}
-                onClick={() => generateMutation.mutate(item.reportType)}
-                className="w-full"
-              >
-                <Download className="h-4 w-4" aria-hidden="true" />
-                {isBusy ? 'Generating...' : 'Generate & Download'}
-              </Button>
-            </Card>
-          );
-        })}
-      </div>
-
-      <Card className="p-5">
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <History className="h-4 w-4 text-google-textMuted" aria-hidden="true" />
-            <h2 className="text-base font-medium text-google-text">
-              Generated Files Archive ({files.length})
-            </h2>
-          </div>
-          <span className="text-xs text-google-textMuted">
-            Stored with SHA-256 checksum per payroll run
-          </span>
+      <Card className="overflow-hidden">
+        <div
+          role="tablist"
+          aria-label="Workbook sheets"
+          className="flex gap-1 border-b border-google-border px-3"
+        >
+          {tabs.map((id, i) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`tab-${id}`}
+              aria-controls="workbook-panel"
+              aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => setParams({ tab: id })}
+              onKeyDown={(event) => {
+                const next = { ArrowRight: (i + 1) % 3, ArrowLeft: (i + 2) % 3, Home: 0, End: 2 }[
+                  event.key
+                ];
+                if (next === undefined) return;
+                event.preventDefault();
+                setParams({ tab: tabs[next] });
+                document.getElementById(`tab-${tabs[next]}`)?.focus();
+              }}
+              className={`border-b-2 px-4 py-3 text-sm font-semibold ${tab === id ? 'border-google-blue text-google-blueText' : 'border-transparent text-google-textMuted hover:text-google-text'}`}
+            >
+              {id === 'paysheet' ? 'Paysheet' : id.toUpperCase()}
+            </button>
+          ))}
         </div>
+        <div role="tabpanel" id="workbook-panel" aria-labelledby={`tab-${tab}`}>
+          {periodError || preview.isError ? (
+            <div role="alert" className="p-5 text-google-red">
+              {(periodError || preview.error).message}
+            </div>
+          ) : !selectedCompanyId ? (
+            <p className="p-5">Select a client firm to view its reports.</p>
+          ) : isLoading || preview.isLoading ? (
+            <p role="status" className="p-5">
+              Loading payroll results…
+            </p>
+          ) : !calculated || !preview.data ? (
+            <div className="p-5">
+              <p className="text-sm text-google-textMuted">
+                Calculate payroll for this month to see the workbook.
+              </p>
+              <Link className="flow-link mt-2" to="/payroll">
+                Go to Payroll Run →
+              </Link>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+                <p className="text-sm text-google-textMuted">
+                  {preview.data[tab].rows.length} employees · Amounts in ₹
+                </p>
+                {canGenerate && (
+                  <div className="flex flex-wrap gap-2">
+                    {downloads[tab].map(([type, label]) => (
+                      <Button
+                        key={type}
+                        variant="secondary"
+                        disabled={generateMutation.isPending}
+                        onClick={() => generateMutation.mutate(type)}
+                      >
+                        <Download size={14} />
+                        {generatingType === type ? 'Preparing…' : label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <WorkbookPreview tab={tab} sheet={preview.data[tab]} />
+            </>
+          )}
+        </div>
+      </Card>
 
+      <details className="rounded-2xl border border-google-border bg-google-surface p-5">
+        <summary className="cursor-pointer text-sm font-medium">
+          <History className="mx-2 inline h-4 w-4" />
+          Generated files ({files.length})
+        </summary>
         <div className="table-wrapper">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-google-border bg-google-surfaceAlt/60 text-xs uppercase text-google-textMuted">
@@ -264,7 +281,7 @@ export function ReportsPage() {
             </tbody>
           </table>
         </div>
-      </Card>
+      </details>
     </div>
   );
 }

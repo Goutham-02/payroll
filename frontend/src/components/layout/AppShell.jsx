@@ -5,25 +5,22 @@ import {
   Calculator,
   Download,
   FileSpreadsheet,
-  History,
-  IndianRupee,
+  Settings,
+  ArrowLeft,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
-  Scale,
-  ShieldAlert,
-  ShieldCheck,
-  SlidersHorizontal,
   Sun,
-  Users,
 } from 'lucide-react';
 import { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { cn } from '../../lib/apiClient';
+import { usePeriodReports } from '../../hooks/usePeriodReports';
+import { settingsGroups } from '../../lib/navigation';
 import { StatusPill } from '../ui/Primitives';
 
 const MONTHS = [
@@ -53,21 +50,21 @@ export function AppShell({ children }) {
     selectedYear,
     setSelectedYear,
   } = useWorkspace();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-
+  const [sidebarOpen, setSidebarOpen] = useState(
+    () => window.matchMedia('(min-width: 768px)').matches,
+  );
+  const { pathname, search } = useLocation();
+  const period = usePeriodReports();
+  const status = period.data?.run?.status ?? 'DRAFT';
+  const setting = settingsGroups
+    .flatMap((group) => group.items)
+    .find((item) => item.to === pathname);
   const navItems = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/companies', label: 'Client Firms', icon: Building2, end: false },
-    { to: '/employees', label: 'Employees', icon: Users, end: false },
-    { to: '/salary', label: 'Salary & Revisions', icon: IndianRupee, end: false },
-    { to: '/statutory', label: 'Statutory & PT', icon: Scale, end: false },
-    { to: '/attendance', label: 'Attendance', icon: CalendarCheck2, end: false },
-    { to: '/adjustments', label: 'Adjustments', icon: SlidersHorizontal, end: false },
-    { to: '/payroll', label: 'Payroll Run', icon: Calculator, end: false },
-    { to: '/verification', label: 'Verification', icon: ShieldAlert, end: false },
-    { to: '/reports', label: 'Reports & ECR', icon: Download, end: false },
-    { to: '/history', label: 'Payroll History', icon: History, end: false },
-    { to: '/audit', label: 'Audit Logs', icon: ShieldCheck, end: false },
+    { to: '/', label: 'Overview', icon: LayoutDashboard },
+    { to: '/attendance', label: 'Attendance', icon: CalendarCheck2, child: '/adjustments' },
+    { to: '/payroll', label: 'Payroll Run', icon: Calculator, child: '/verification' },
+    { to: '/reports', label: 'Reports', icon: Download },
+    { to: '/settings', label: 'Settings', icon: Settings },
   ];
 
   return (
@@ -79,11 +76,12 @@ export function AppShell({ children }) {
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-google-border bg-google-surface px-4 lg:px-6">
+      <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-2 py-2 border-b border-google-border bg-google-surface px-4 lg:px-6">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => setSidebarOpen((v) => !v)}
+            aria-expanded={sidebarOpen}
             aria-label={sidebarOpen ? 'Collapse navigation' : 'Expand navigation'}
             className="inline-flex h-10 w-10 items-center justify-center rounded-full text-google-textMuted hover:bg-google-surfaceAlt"
           >
@@ -97,15 +95,12 @@ export function AppShell({ children }) {
               <span className="text-base font-semibold tracking-tight text-google-text">
                 Payroll Desk
               </span>
-              <span className="ml-2 hidden text-xs text-google-textMuted sm:inline">
-                Statutory Compliance Suite
-              </span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2 rounded-full border border-google-border bg-google-canvas px-3 py-1.5">
+        <div className="contents md:flex md:flex-wrap md:items-center md:gap-2.5">
+          <div className="order-last flex min-w-0 items-center gap-2 rounded-full md:order-none border border-google-border bg-google-canvas px-3 py-1.5">
             <Building2 className="h-4 w-4 text-google-textMuted" aria-hidden="true" />
             <label htmlFor="global-company-select" className="visually-hidden">
               Active client firm
@@ -114,7 +109,7 @@ export function AppShell({ children }) {
               id="global-company-select"
               value={selectedCompanyId}
               onChange={(e) => setSelectedCompanyId(e.target.value)}
-              className="max-w-[220px] bg-transparent text-sm font-medium text-google-text focus:outline-none"
+              className="max-w-[115px] sm:max-w-[220px] bg-transparent text-sm font-medium text-google-text focus:outline-none"
             >
               {companies.length === 0 ? (
                 <option value="">No firms available</option>
@@ -128,7 +123,7 @@ export function AppShell({ children }) {
             </select>
           </div>
 
-          <div className="hidden items-center gap-1.5 rounded-full border border-google-border bg-google-canvas px-3 py-1.5 md:flex">
+          <div className="order-last flex items-center gap-1.5 md:order-none rounded-full border border-google-border bg-google-canvas px-3 py-1.5">
             <CalendarDays className="h-4 w-4 text-google-textMuted" aria-hidden="true" />
             <label htmlFor="global-month-select" className="visually-hidden">
               Payroll month
@@ -162,13 +157,20 @@ export function AppShell({ children }) {
             </select>
           </div>
 
+          {selectedCompanyId && period.isSuccess && (
+            <div className="order-last md:order-none">
+              <StatusPill tone={status === 'LOCKED' ? 'green' : 'blue'}>
+                {status.toLowerCase()}
+              </StatusPill>
+            </div>
+          )}
           <button
             type="button"
             onClick={toggleTheme}
             aria-pressed={theme === 'dark'}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-google-border bg-google-surface text-google-textMuted hover:bg-google-surfaceAlt hover:text-google-text"
+            className="ml-auto inline-flex h-9 w-9 md:ml-0 items-center justify-center rounded-full border border-google-border bg-google-surface text-google-textMuted hover:bg-google-surfaceAlt hover:text-google-text"
           >
             {theme === 'dark' ? (
               <Sun className="h-4 w-4" aria-hidden="true" />
@@ -195,59 +197,60 @@ export function AppShell({ children }) {
         </div>
       </header>
 
-      <div className="flex flex-1">
+      <div className="flex flex-1 flex-col md:flex-row">
         {sidebarOpen && (
-          <aside className="w-64 shrink-0 border-r border-google-border bg-google-surface px-3 py-4">
-            <nav aria-label="Primary" className="space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
+          <aside className="shrink-0 border-b border-google-border bg-google-surface p-3 md:w-48 md:border-b-0 md:border-r lg:w-56">
+            <nav
+              aria-label="Primary"
+              className="flex flex-col gap-1 md:sticky md:top-20 md:min-h-[calc(100dvh-6rem)]"
+            >
+              {navItems.map(({ to, label, icon, child }) => {
+                const Icon = icon;
+                const active =
+                  pathname === to || child === pathname || (to === '/settings' && setting);
                 return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    className={({ isActive }) =>
-                      cn(
-                        'flex items-center gap-3 rounded-full px-4 py-2.5 text-sm font-medium transition-colors',
-                        isActive
-                          ? 'bg-google-blueSoft text-google-blueText'
-                          : 'text-google-textMuted hover:bg-google-surfaceAlt hover:text-google-text',
-                      )
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        <Icon
-                          className={cn(
-                            'h-4 w-4',
-                            isActive ? 'text-google-blueText' : 'text-google-textMuted',
-                          )}
-                          aria-hidden="true"
-                        />
-                        <span>{item.label}</span>
-                      </>
+                  <Link
+                    key={to}
+                    to={to}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => {
+                      if (!window.matchMedia('(min-width: 768px)').matches) setSidebarOpen(false);
+                    }}
+                    className={cn(
+                      'flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium',
+                      to === '/settings' && 'mt-3 md:mt-auto',
+                      active
+                        ? 'bg-google-blueSoft text-google-blueText'
+                        : 'text-google-textMuted hover:bg-google-surfaceAlt',
                     )}
-                  </NavLink>
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                    {label}
+                  </Link>
                 );
               })}
             </nav>
-
-            <div className="mt-8 rounded-2xl border border-google-border bg-google-canvas p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-google-textMuted">
-                  Phase 4
-                </span>
-                <StatusPill tone="blue">Payroll Engine</StatusPill>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-google-textMuted">
-                Pure Decimal.js statutory engine, formula trail drill-down & run lock state machine
-                active.
-              </p>
-            </div>
           </aside>
         )}
-
-        <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 p-6 lg:p-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          key={`${selectedCompanyId}-${selectedYear}-${selectedMonth}`}
+          className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8"
+        >
+          {new URLSearchParams(search).get('from') === 'verification' ? (
+            <Link to="/verification" className="flow-link mb-3">
+              <ArrowLeft size={15} />
+              Back to verification
+            </Link>
+          ) : (
+            setting && (
+              <Link to="/settings" className="flow-link mb-3">
+                <ArrowLeft size={15} />
+                Settings
+              </Link>
+            )
+          )}
           {children}
         </main>
       </div>

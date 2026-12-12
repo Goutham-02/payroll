@@ -99,3 +99,13 @@ html[data-theme='dark'] {
   z-index: 1;
   background-color: var(--g-surface-alt);
 }
+
+@layer components {
+  .flow-link {
+    @apply inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-google-blueText hover:bg-google-blueSoft;
+  }
+}
+
+.workbook-table thead th {
+  position: static;
+}

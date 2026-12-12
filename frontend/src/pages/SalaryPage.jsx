@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   COMPONENT_TYPES,
@@ -21,7 +22,8 @@ export function SalaryPage() {
   const [compModalOpen, setCompModalOpen] = useState(false);
   const [structModalOpen, setStructModalOpen] = useState(false);
   const [revModalOpen, setRevModalOpen] = useState(false);
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [params] = useSearchParams();
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState(params.get('employee') ?? '');
   const [errorMsg, setErrorMsg] = useState(null);
 
   // Structure modal state

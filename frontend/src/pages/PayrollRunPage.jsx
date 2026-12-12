@@ -1,4 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
 import { Calculator, CheckCircle2, Eye, Lock, Play, Unlock } from 'lucide-react';
 import { useState } from 'react';
 import { ModalDialog } from '../components/ui/ModalDialog';
@@ -10,6 +12,8 @@ const STEPS = ['DRAFT', 'CALCULATED', 'VERIFIED', 'APPROVED', 'LOCKED'];
 
 export function PayrollRunPage() {
   const { selectedCompanyId, selectedMonth, selectedYear } = useWorkspace();
+  const { user } = useAuth();
+  const canProcess = ['ADMIN', 'CONSULTANT'].includes(user.role);
   const queryClient = useQueryClient();
 
   const [selectedLine, setSelectedLine] = useState(null);
@@ -31,6 +35,10 @@ export function PayrollRunPage() {
   const status = run?.status ?? 'DRAFT';
 
   const invalidate = () => {
+    for (const key of ['reports', 'report-preview', 'verification', 'attendance-grid', 'adjustments']) {
+      void queryClient.invalidateQueries({ queryKey: [key, selectedCompanyId, selectedMonth, selectedYear] });
+    }
+    void queryClient.invalidateQueries({ queryKey: ['payroll-history', selectedCompanyId] });
     void queryClient.invalidateQueries({
       queryKey: ['payroll-run', selectedCompanyId, selectedMonth, selectedYear],
     });
@@ -85,7 +93,7 @@ export function PayrollRunPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-google-text">
-            Payroll Processing
+            Payroll Run
           </h1>
           <p className="mt-1 text-sm text-google-textMuted">
             Period: {String(selectedMonth).padStart(2, '0')}/{selectedYear} · Status:{' '}
@@ -98,10 +106,10 @@ export function PayrollRunPage() {
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          {status !== 'LOCKED' && (
+          {canProcess && status !== 'LOCKED' && (
             <Button
               onClick={() => calculateMutation.mutate()}
-              disabled={calculateMutation.isPending}
+              disabled={calculateMutation.isPending || !selectedCompanyId || isLoading}
             >
               <Play className="h-4 w-4" aria-hidden="true" />
               {calculateMutation.isPending
@@ -111,17 +119,11 @@ export function PayrollRunPage() {
                   : 'Recalculate'}
             </Button>
           )}
-          {status === 'CALCULATED' && (
-            <Button
-              variant="secondary"
-              onClick={() => transitionMutation.mutate({ action: 'verify' })}
-              disabled={transitionMutation.isPending}
-            >
-              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              Mark Verified
-            </Button>
-          )}
-          {status === 'VERIFIED' && (
+          {run && status !== 'DRAFT' && <>
+            <Link className="flow-link" to="/verification">Review verification</Link>
+            <Link className="flow-link" to="/reports">View Paysheet →</Link>
+          </>}
+          {canProcess && status === 'VERIFIED' && (
             <Button
               variant="secondary"
               onClick={() => transitionMutation.mutate({ action: 'approve' })}
@@ -131,7 +133,7 @@ export function PayrollRunPage() {
               Approve Run
             </Button>
           )}
-          {status === 'APPROVED' && (
+          {canProcess && status === 'APPROVED' && (
             <Button
               variant="danger"
               onClick={() => transitionMutation.mutate({ action: 'lock' })}
@@ -141,7 +143,7 @@ export function PayrollRunPage() {
               Lock Run
             </Button>
           )}
-          {status === 'LOCKED' && (
+          {user.role === 'ADMIN' && status === 'LOCKED' && (
             <Button
               variant="secondary"
               onClick={() => {

@@ -1,7 +1,8 @@
 import { ESIC_ZERO_WAGE_REASON_CODES } from '@payroll/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Save, Upload } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { Button, Card, Input, StatusPill } from '../components/ui/Primitives';
 import { useWorkspace } from '../hooks/useWorkspace';
@@ -11,7 +12,11 @@ export function AttendancePage() {
   const { selectedCompanyId, selectedMonth, selectedYear } = useWorkspace();
   const queryClient = useQueryClient();
 
-  const [rows, setRows] = useState([]);
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const employeeId = params.get('employee');
+  const [editedRows, setEditedRows] = useState(null);
+  const dirty = editedRows !== null;
   const [saveBanner, setSaveBanner] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
 
@@ -42,12 +47,8 @@ export function AttendancePage() {
     enabled: Boolean(selectedCompanyId),
   });
 
-  useEffect(() => {
-    if (data?.rows) {
-      setRows(data.rows);
-    }
-  }, [data]);
-
+  const rows = editedRows ?? data?.rows ?? [];
+  const visibleRows = employeeId ? rows.filter((row) => row.employeeId === employeeId) : rows;
   const daysInMonth = data?.daysInMonth ?? 30;
   const basisDays = data?.basisDays ?? daysInMonth;
   const isLocked = data?.runStatus === 'LOCKED';
@@ -106,11 +107,13 @@ export function AttendancePage() {
         body: formData,
       });
     },
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
       setImportResult(res);
-      void queryClient.invalidateQueries({
+      void queryClient.invalidateQueries({ queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear] });
+      await queryClient.invalidateQueries({
         queryKey: ['attendance-grid', selectedCompanyId, selectedMonth, selectedYear],
       });
+      setEditedRows(null);
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Attendance import failed');
@@ -124,7 +127,7 @@ export function AttendancePage() {
         body: JSON.stringify({
           month: selectedMonth,
           year: selectedYear,
-          entries: rows.map((r) => ({
+          entries: visibleRows.map((r) => ({
             employeeId: r.employeeId,
             presentDays: Number(r.presentDays || 0),
             paidLeaveDays: Number(r.paidLeaveDays || 0),
@@ -135,12 +138,14 @@ export function AttendancePage() {
           })),
         }),
       }),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
+      void queryClient.invalidateQueries({ queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear] });
       setSaveBanner(`Saved ${res.savedCount} attendance entries.`);
       setErrorMsg(null);
-      void queryClient.invalidateQueries({
+      await queryClient.invalidateQueries({
         queryKey: ['attendance-grid', selectedCompanyId, selectedMonth, selectedYear],
       });
+      setEditedRows(null);
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Failed to save attendance');
@@ -149,8 +154,8 @@ export function AttendancePage() {
 
   const updateCell = (empId, field, value) => {
     setSaveBanner(null);
-    setRows((prev) =>
-      prev.map((row) => {
+    setEditedRows((prev) =>
+      (prev ?? rows).map((row) => {
         if (row.employeeId !== empId) return row;
         const next = { ...row, [field]: value };
         const p = Number(next.presentDays || 0);
@@ -169,12 +174,17 @@ export function AttendancePage() {
     );
   };
 
+  const continueTo = (path) => {
+    if (dirty) saveGridMutation.mutate(undefined, { onSuccess: () => navigate(path) });
+    else navigate(path);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-google-text">
-            Attendance & LOP Grid
+            Attendance
           </h1>
           <p className="mt-1 text-sm text-google-textMuted">
             Period: {String(selectedMonth).padStart(2, '0')}/{selectedYear} · Calendar days:{' '}
@@ -185,7 +195,7 @@ export function AttendancePage() {
         <div className="flex flex-wrap gap-2.5">
           <Button
             variant="secondary"
-            disabled={isLocked}
+            disabled={isLocked || saveGridMutation.isPending || importMutation.isPending}
             onClick={() => {
               setErrorMsg(null);
               setPreviewData(null);
@@ -197,7 +207,7 @@ export function AttendancePage() {
             Upload & Map File
           </Button>
           <Button
-            disabled={isLocked || rows.length === 0 || saveGridMutation.isPending}
+            disabled={isLocked || visibleRows.length === 0 || saveGridMutation.isPending}
             onClick={() => saveGridMutation.mutate()}
           >
             <Save className="h-4 w-4" aria-hidden="true" />
@@ -269,14 +279,14 @@ export function AttendancePage() {
                     Loading attendance grid...
                   </td>
                 </tr>
-              ) : rows.length === 0 ? (
+              ) : visibleRows.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="px-4 py-8 text-center text-google-textMuted">
                     No active employees found for this company.
                   </td>
                 </tr>
               ) : (
-                rows.map((r) => {
+                visibleRows.map((r) => {
                   const exceeds = Number(r.payableDays) > daysInMonth;
                   return (
                     <tr key={r.employeeId} className={exceeds ? 'bg-google-redSoft' : ''}>
@@ -289,7 +299,7 @@ export function AttendancePage() {
                               type="number"
                               step="0.5"
                               min="0"
-                              disabled={isLocked}
+                              disabled={isLocked || saveGridMutation.isPending || importMutation.isPending}
                               value={r[field]}
                               onChange={(e) => updateCell(r.employeeId, field, e.target.value)}
                               className="w-20 rounded-lg border border-google-border bg-google-surface px-2 py-1 text-right font-mono text-xs text-google-text"
@@ -307,7 +317,7 @@ export function AttendancePage() {
                       </td>
                       <td className="px-2 py-2">
                         <select
-                          disabled={isLocked}
+                          disabled={isLocked || saveGridMutation.isPending || importMutation.isPending}
                           value={r.esiZeroWageReasonCode ?? ''}
                           onChange={(e) =>
                             updateCell(r.employeeId, 'esiZeroWageReasonCode', e.target.value)
@@ -330,6 +340,15 @@ export function AttendancePage() {
           </table>
         </div>
       </Card>
+
+      <div className="flex flex-wrap justify-between gap-2">
+        <Button variant="secondary" disabled={saveGridMutation.isPending || !selectedCompanyId} onClick={() => continueTo('/adjustments')}>
+          {dirty ? 'Save and review adjustments' : 'Review adjustments'}
+        </Button>
+        <Button disabled={saveGridMutation.isPending || !selectedCompanyId} onClick={() => continueTo('/payroll')}>
+          {dirty ? 'Save and continue to Payroll Run' : 'Continue to Payroll Run'} →
+        </Button>
+      </div>
 
       <ModalDialog
         open={importOpen}

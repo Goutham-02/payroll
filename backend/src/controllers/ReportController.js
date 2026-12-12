@@ -20,6 +20,16 @@ export class ReportController {
     }
   };
 
+  preview = async (req, res, next) => {
+    try {
+      const { month, year } = req.query;
+      const data = await this.reportService.previewWorkbook(req.auth, req.params.companyId, month, year);
+      res.status(200).json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  };
+
   generate = async (req, res, next) => {
     try {
       const { month, year, reportType } = req.body;

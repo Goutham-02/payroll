@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createEmployeeSchema, exitEmployeeSchema } from '@payroll/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -23,6 +24,8 @@ export function EmployeesPage() {
   const { selectedCompanyId } = useWorkspace();
   const queryClient = useQueryClient();
 
+  const [params] = useSearchParams();
+  const employeeId = params.get('employee');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [addOpen, setAddOpen] = useState(false);
@@ -178,8 +181,12 @@ export function EmployeesPage() {
     [canWrite],
   );
 
+  const visibleEmployees = useMemo(
+    () => employeeId ? employees.filter((employee) => employee.id === employeeId) : employees,
+    [employees, employeeId],
+  );
   const table = useReactTable({
-    data: employees,
+    data: visibleEmployees,
     columns,
     getCoreRowModel: getCoreRowModel(),
   });
@@ -291,7 +298,7 @@ export function EmployeesPage() {
                     Loading employees...
                   </td>
                 </tr>
-              ) : employees.length === 0 ? (
+              ) : visibleEmployees.length === 0 ? (
                 <tr>
                   <td colSpan={columns.length} className="px-4 py-8 text-center text-google-textMuted">
                     No employees found matching your criteria.

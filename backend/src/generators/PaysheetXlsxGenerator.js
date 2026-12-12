@@ -175,7 +175,7 @@ export class PaysheetXlsxGenerator {
   reportType = 'PAYSHEET_XLSX';
   mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-  async generate({
+  buildWorkbook({
     company,
     run,
     lines,
@@ -1181,6 +1181,58 @@ export class PaysheetXlsxGenerator {
     esiGrandRow.getCell(6).alignment = { horizontal: 'center', vertical: 'middle' };
     esiGrandRow.getCell(6).border = cellBorder;
 
+    return {
+      wb,
+      ranges: {
+        paysheet: { sheet: wsPay, start: firstDataRow, count: lines.length, total: totalRowNum, width: 15 },
+        epf: { sheet: wsPf, start: pfStartRow, count: pfLines.length, total: pfTotalRowNum, width: 9 },
+        esi: { sheet: wsEsi, start: esiStartRow, count: esiLines.length, total: esiTotalRowNum, width: 6 },
+      },
+      headcountStart: hcStartRow,
+      accountStart: ac1Row,
+      pfWagesRowNum,
+      esiErRowNum,
+    };
+  }
+
+  preview(context) {
+    const { ranges, headcountStart, accountStart, pfWagesRowNum, esiErRowNum } = this.buildWorkbook(context);
+
+    // Read the same populated cells as the XLSX writer, including cached zero formula results.
+    const value = (cell) => {
+      if (cell.isMerged && cell.master !== cell) return null;
+      return cell.formula ? cell.result : cell.value;
+    };
+    const readRow = (sheet, r, width) =>
+      Array.from({ length: width }, (_, i) => value(sheet.getCell(r, i + 1)));
+    const sheets = {};
+    for (const [key, { sheet, start, count, total, width }] of Object.entries(ranges)) {
+      sheets[key] = {
+        rows: Array.from({ length: count }, (_, i) => readRow(sheet, start + i, width)),
+        total: readRow(sheet, total, width),
+      };
+    }
+
+    const summary = (sheet, start, count, labelCol, valueCol) =>
+      Array.from({ length: count }, (_, i) => [
+        sheet.getCell(start + i, labelCol).text.trim(),
+        value(sheet.getCell(start + i, valueCol)),
+      ]);
+    sheets.paysheet.summary = summary(ranges.paysheet.sheet, headcountStart, 4, 1, 3);
+    sheets.epf.summary = [
+      ...summary(ranges.epf.sheet, pfWagesRowNum, 1, 2, 4),
+      ...summary(ranges.epf.sheet, pfWagesRowNum, 1, 5, 6),
+      ...summary(ranges.epf.sheet, accountStart, 5, 2, 4),
+    ];
+    sheets.esi.summary = summary(ranges.esi.sheet, esiErRowNum, 2, 3, 6);
+    sheets.epf.rates = ['F5', 'G5', 'H5'].map((addr) => ranges.epf.sheet.getCell(addr).value);
+    sheets.esi.rates = [ranges.esi.sheet.getCell('F5').value];
+    return sheets;
+  }
+
+  async generate(context) {
+    const { company, run } = context;
+    const { wb } = this.buildWorkbook(context);
     const buffer = await wb.xlsx.writeBuffer();
     const safeName = company.name.replace(/[^A-Za-z0-9]+/g, '_');
     const periodTag = `${run.year}-${String(run.month).padStart(2, '0')}`;

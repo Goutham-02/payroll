@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ADJUSTMENT_TYPES, createAdjustmentSchema } from '@payroll/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Trash2, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -34,8 +35,10 @@ export function AdjustmentsPage() {
     enabled: Boolean(selectedCompanyId),
   });
 
+  const [params] = useSearchParams();
+  const employeeId = params.get('employee');
   const isLocked = data?.runStatus === 'LOCKED';
-  const adjustments = data?.adjustments ?? [];
+  const adjustments = (data?.adjustments ?? []).filter((item) => !employeeId || item.employeeId === employeeId);
 
   const form = useForm({
     resolver: zodResolver(createAdjustmentSchema),
@@ -56,6 +59,7 @@ export function AdjustmentsPage() {
         body: JSON.stringify({ ...payload, month: selectedMonth, year: selectedYear }),
       }),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear] });
       void queryClient.invalidateQueries({
         queryKey: ['adjustments', selectedCompanyId, selectedMonth, selectedYear],
       });
@@ -78,6 +82,7 @@ export function AdjustmentsPage() {
     mutationFn: (id) =>
       apiRequest(`/companies/${selectedCompanyId}/adjustments/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear] });
       void queryClient.invalidateQueries({
         queryKey: ['adjustments', selectedCompanyId, selectedMonth, selectedYear],
       });
@@ -97,6 +102,7 @@ export function AdjustmentsPage() {
     },
     onSuccess: (res) => {
       setImportResult(res);
+      void queryClient.invalidateQueries({ queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear] });
       void queryClient.invalidateQueries({
         queryKey: ['adjustments', selectedCompanyId, selectedMonth, selectedYear],
       });
@@ -135,7 +141,7 @@ export function AdjustmentsPage() {
             disabled={isLocked}
             onClick={() => {
               setErrorMsg(null);
-              if (employees[0]) form.setValue('employeeId', employees[0].id);
+              if (employees.length) form.setValue('employeeId', employeeId || employees[0].id);
               form.setValue('month', selectedMonth);
               form.setValue('year', selectedYear);
               setAddOpen(true);
@@ -225,6 +231,11 @@ export function AdjustmentsPage() {
           </table>
         </div>
       </Card>
+
+      <div className="flex flex-wrap justify-between gap-3">
+        <Link to="/attendance" className="flow-link">← Attendance</Link>
+        <Link to="/payroll" className="flow-link">Continue to Payroll Run →</Link>
+      </div>
 
       <ModalDialog open={addOpen} onClose={() => setAddOpen(false)} title="Add Monthly Adjustment">
         {errorMsg && (

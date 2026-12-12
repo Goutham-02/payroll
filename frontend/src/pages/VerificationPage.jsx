@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth';
 import { useState } from 'react';
 import { Button, Card, StatusPill } from '../components/ui/Primitives';
 import { useWorkspace } from '../hooks/useWorkspace';
@@ -12,6 +14,8 @@ function severityTone(severity) {
 
 export function VerificationPage() {
   const { selectedCompanyId, selectedMonth, selectedYear } = useWorkspace();
+  const { user } = useAuth();
+  const canVerify = ['ADMIN', 'CONSULTANT'].includes(user.role);
   const queryClient = useQueryClient();
   const [filterSeverity, setFilterSeverity] = useState('ALL');
   const [errorMsg, setErrorMsg] = useState(null);
@@ -29,6 +33,8 @@ export function VerificationPage() {
   const issues = data?.issues ?? [];
 
   const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['reports', selectedCompanyId, selectedMonth, selectedYear] });
+    void queryClient.invalidateQueries({ queryKey: ['payroll-history', selectedCompanyId] });
     void queryClient.invalidateQueries({
       queryKey: ['verification', selectedCompanyId, selectedMonth, selectedYear],
     });
@@ -105,15 +111,16 @@ export function VerificationPage() {
           <StatusPill tone={run?.status === 'LOCKED' ? 'green' : run ? 'blue' : 'neutral'}>
             {run ? `Run: ${run.status}` : 'No Run Calculated'}
           </StatusPill>
-          <Button
+          <Link to="/payroll" className="flow-link">Back to Payroll Run</Link>
+          {canVerify && <Button
             variant="secondary"
             disabled={!run || rerunMutation.isPending}
             onClick={() => rerunMutation.mutate()}
           >
             <RefreshCw className="h-4 w-4" aria-hidden="true" />
             {rerunMutation.isPending ? 'Checking...' : 'Re-run Checks'}
-          </Button>
-          {run?.status === 'CALCULATED' && (
+          </Button>}
+          {canVerify && run?.status === 'CALCULATED' && (
             <Button
               variant="primary"
               disabled={errorsCount > 0 || markVerifiedMutation.isPending}
@@ -228,7 +235,12 @@ export function VerificationPage() {
                       </StatusPill>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {!issue.isAcknowledged && issue.severity !== 'BLOCKING' ? (
+                      <Link className="flow-link" to={`${({
+                        ZERO_ATTENDANCE: '/attendance',
+                        NEGATIVE_NET_PAY: '/adjustments',
+                        GROSS_VARIANCE_HIGH: '/salary',
+                      })[issue.issueCode] || '/employees'}?employee=${issue.employeeId}&from=verification`}>Review record</Link>
+                      {canVerify && !issue.isAcknowledged && issue.severity !== 'BLOCKING' ? (
                         <Button
                           variant="secondary"
                           disabled={ackMutation.isPending}
@@ -237,11 +249,7 @@ export function VerificationPage() {
                         >
                           Acknowledge
                         </Button>
-                      ) : (
-                        <span className="text-xs text-google-textMuted">
-                          {issue.severity === 'BLOCKING' ? 'Fix in data' : '—'}
-                        </span>
-                      )}
+                      ) : null}
                     </td>
                   </tr>
                 ))
