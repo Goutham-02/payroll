@@ -4,7 +4,7 @@ import { cn } from '../../lib/apiClient';
 export function Button({ variant = 'primary', className, children, ...props }) {
   const styles = {
     primary:
-      'bg-[#1a73e8] text-white hover:bg-[#1557b0] shadow-sm disabled:opacity-50',
+      'bg-google-blue text-google-onBlue hover:bg-google-blueHover shadow-sm disabled:opacity-50',
     secondary:
       'bg-google-surface text-google-text border border-google-border hover:bg-google-surfaceAlt disabled:opacity-50',
     ghost: 'bg-transparent text-google-textMuted hover:bg-google-surfaceAlt',

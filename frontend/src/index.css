@@ -2,13 +2,13 @@
 @tailwind components;
 @tailwind utilities;
 
-:root,
 html.light,
 html[data-theme='light'] {
   color-scheme: light;
 
   --g-blue: #1a73e8;
   --g-blue-hover: #1557b0;
+  --g-on-blue: #ffffff;
   --g-blue-soft: #e8f0fe;
   --g-blue-text: #1967d2;
   --g-surface: #ffffff;
@@ -25,12 +25,14 @@ html[data-theme='light'] {
   --g-red-soft: #fce8e6;
 }
 
+:root,
 html.dark,
 html[data-theme='dark'] {
   color-scheme: dark;
 
   --g-blue: #8ab4f8;
   --g-blue-hover: #aecbfa;
+  --g-on-blue: #062e6f;
   --g-blue-soft: #004a77;
   --g-blue-text: #c2e7ff;
   --g-surface: #1e1f20;

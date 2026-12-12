@@ -7,6 +7,7 @@ export default {
         google: {
           blue: 'var(--g-blue)',
           blueHover: 'var(--g-blue-hover)',
+          onBlue: 'var(--g-on-blue)',
           blueSoft: 'var(--g-blue-soft)',
           blueText: 'var(--g-blue-text)',
           surface: 'var(--g-surface)',

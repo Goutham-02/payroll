@@ -57,7 +57,7 @@ export function LoginPage() {
       </button>
       <Card className="w-full max-w-[440px] rounded-3xl p-8 sm:p-10">
         <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-google-blue text-white shadow-sm">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-google-blue text-google-onBlue shadow-sm">
             <FileSpreadsheet className="h-6 w-6" aria-hidden="true" />
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-google-text">Sign in</h1>

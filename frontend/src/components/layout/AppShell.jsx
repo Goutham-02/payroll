@@ -74,7 +74,7 @@ export function AppShell({ children }) {
     <div className="flex min-h-dvh flex-col bg-google-canvas">
       <a
         href="#main-content"
-        className="visually-hidden fixed left-3 top-3 z-50 rounded-full bg-google-blue px-4 py-2 text-sm font-medium text-white shadow-elevated"
+        className="visually-hidden fixed left-3 top-3 z-50 rounded-full bg-google-blue px-4 py-2 text-sm font-medium text-google-onBlue shadow-elevated"
       >
         Skip to main content
       </a>
@@ -90,7 +90,7 @@ export function AppShell({ children }) {
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-google-blue text-white">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-google-blue text-google-onBlue">
               <FileSpreadsheet className="h-5 w-5" aria-hidden="true" />
             </div>
             <div>
