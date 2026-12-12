@@ -82,7 +82,7 @@ export function UsersPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-google-border bg-white">
+            <tbody className="divide-y divide-google-border bg-google-surface">
               {users.map((u) => (
                 <tr key={u.id}>
                   <td className="px-6 py-3.5 font-medium text-google-text">{u.fullName}</td>
@@ -139,7 +139,7 @@ export function UsersPage() {
             </label>
             <select
               id="u-role"
-              className="w-full rounded-lg border border-google-border bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
               {...form.register('role')}
             >
               {ROLES.map((r) => (

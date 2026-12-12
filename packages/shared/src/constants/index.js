@@ -56,6 +56,44 @@ export const ALL_STATUTORY_KEYS = [
   'ESI_WAGE_CEILING',
 ];
 
+export const STATUTORY_VALUE_TYPES = ['DECIMAL', 'INTEGER', 'ROUNDING_MODE', 'BOOLEAN'];
+
+export const ATTENDANCE_TARGET_FIELDS = [
+  'employeeCode',
+  'presentDays',
+  'paidLeaveDays',
+  'weeklyOffDays',
+  'holidayDays',
+  'lopDays',
+  'otHours',
+  'esiZeroWageReasonCode',
+];
+
+export const ESIC_ZERO_WAGE_REASON_CODES = [
+  { code: '0', label: 'Without Reason' },
+  { code: '1', label: 'On Leave' },
+  { code: '2', label: 'Left Service' },
+  { code: '3', label: 'Retired' },
+  { code: '4', label: 'Out of Coverage' },
+  { code: '5', label: 'Expired' },
+  { code: '6', label: 'Non Implemented Area' },
+  { code: '7', label: 'Compliance by Immediate Employer' },
+  { code: '8', label: 'Suspension of Work' },
+  { code: '9', label: 'Strike / Lockout' },
+  { code: '10', label: 'Retrenchment' },
+  { code: '11', label: 'No Work' },
+  { code: '12', label: 'Doesnt Belong To This Employer' },
+  { code: '13', label: 'Duplicate IP' },
+];
+
+export const REPORT_TYPES = [
+  'PAYSHEET_XLSX',
+  'EPFO_ECR_TXT',
+  'ESIC_XLS',
+  'EPF_CALC_XLSX',
+  'ESI_CALC_XLSX',
+];
+
 export const ERROR_CODES = {
   VALIDATION_ERROR: 'VALIDATION_ERROR',
   UNAUTHORIZED: 'UNAUTHORIZED',

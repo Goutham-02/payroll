@@ -29,7 +29,7 @@ export function ModalDialog({
         e.preventDefault();
         onClose();
       }}
-      className={`w-full ${maxWidthClass} rounded-3xl border border-google-border bg-white p-0 shadow-elevated backdrop:bg-black/30`}
+      className={`w-full ${maxWidthClass} rounded-3xl border border-google-border bg-google-surface p-0 text-google-text shadow-elevated backdrop:bg-black/50`}
     >
       <div className="flex items-center justify-between border-b border-google-border px-6 py-4">
         <h2 className="text-lg font-medium text-google-text">{title}</h2>

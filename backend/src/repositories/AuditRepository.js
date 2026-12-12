@@ -23,7 +23,12 @@ export class AuditRepository extends ScopedRepository {
   }
 
   async listScoped(auth, filter) {
-    const conditions = [this.companyScope(auth, auditLogs.companyId)];
+    const scopeClause =
+      auth.role === 'ADMIN' && !filter.companyId
+        ? this.statutoryReadScope(auth, auditLogs.companyId)
+        : this.companyScope(auth, auditLogs.companyId);
+
+    const conditions = [scopeClause];
 
     if (filter.companyId) {
       this.assertCompanyAccess(auth, filter.companyId);

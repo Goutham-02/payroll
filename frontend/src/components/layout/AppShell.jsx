@@ -1,15 +1,27 @@
 import {
   Building2,
+  CalendarCheck2,
   CalendarDays,
+  Calculator,
+  Download,
   FileSpreadsheet,
+  History,
+  IndianRupee,
   LayoutDashboard,
   LogOut,
   Menu,
+  Moon,
+  Scale,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sun,
   Users,
 } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
+import { useTheme } from '../../hooks/useTheme';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { cn } from '../../lib/apiClient';
 import { StatusPill } from '../ui/Primitives';
@@ -31,6 +43,7 @@ const MONTHS = [
 
 export function AppShell({ children }) {
   const { user, logout } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const {
     companies,
     selectedCompanyId,
@@ -46,6 +59,15 @@ export function AppShell({ children }) {
     { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/companies', label: 'Client Firms', icon: Building2, end: false },
     { to: '/employees', label: 'Employees', icon: Users, end: false },
+    { to: '/salary', label: 'Salary & Revisions', icon: IndianRupee, end: false },
+    { to: '/statutory', label: 'Statutory & PT', icon: Scale, end: false },
+    { to: '/attendance', label: 'Attendance', icon: CalendarCheck2, end: false },
+    { to: '/adjustments', label: 'Adjustments', icon: SlidersHorizontal, end: false },
+    { to: '/payroll', label: 'Payroll Run', icon: Calculator, end: false },
+    { to: '/verification', label: 'Verification', icon: ShieldAlert, end: false },
+    { to: '/reports', label: 'Reports & ECR', icon: Download, end: false },
+    { to: '/history', label: 'Payroll History', icon: History, end: false },
+    { to: '/audit', label: 'Audit Logs', icon: ShieldCheck, end: false },
   ];
 
   return (
@@ -57,7 +79,7 @@ export function AppShell({ children }) {
         Skip to main content
       </a>
 
-      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-google-border bg-white px-4 lg:px-6">
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-google-border bg-google-surface px-4 lg:px-6">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -140,7 +162,22 @@ export function AppShell({ children }) {
             </select>
           </div>
 
-          <div className="flex items-center gap-2 pl-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-pressed={theme === 'dark'}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-google-border bg-google-surface text-google-textMuted hover:bg-google-surfaceAlt hover:text-google-text"
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Moon className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+
+          <div className="flex items-center gap-2 pl-1">
             <div className="hidden text-right sm:block">
               <div className="text-xs font-medium text-google-text">{user?.fullName}</div>
               <div className="text-[11px] text-google-textMuted">{user?.role}</div>
@@ -150,7 +187,7 @@ export function AppShell({ children }) {
               onClick={() => void logout()}
               aria-label="Sign out"
               title="Sign out"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-google-border bg-white text-google-textMuted hover:bg-google-surfaceAlt hover:text-google-red"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-google-border bg-google-surface text-google-textMuted hover:bg-google-surfaceAlt hover:text-google-red"
             >
               <LogOut className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -160,7 +197,7 @@ export function AppShell({ children }) {
 
       <div className="flex flex-1">
         {sidebarOpen && (
-          <aside className="w-64 shrink-0 border-r border-google-border bg-white px-3 py-4">
+          <aside className="w-64 shrink-0 border-r border-google-border bg-google-surface px-3 py-4">
             <nav aria-label="Primary" className="space-y-1">
               {navItems.map((item) => {
                 const Icon = item.icon;
@@ -198,13 +235,13 @@ export function AppShell({ children }) {
             <div className="mt-8 rounded-2xl border border-google-border bg-google-canvas p-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-google-textMuted">
-                  Phase 1
+                  Phase 4
                 </span>
-                <StatusPill tone="blue">Foundation</StatusPill>
+                <StatusPill tone="blue">Payroll Engine</StatusPill>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-google-textMuted">
-                Auth, RBAC, multi-tenant firm scoping, registrations, employees & bulk Excel
-                import active.
+                Pure Decimal.js statutory engine, formula trail drill-down & run lock state machine
+                active.
               </p>
             </div>
           </aside>

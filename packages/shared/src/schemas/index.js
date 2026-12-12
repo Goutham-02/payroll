@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import {
+  ADJUSTMENT_TYPES,
+  ALL_STATUTORY_KEYS,
+  COMPONENT_TYPES,
   EMPLOYEE_STATUSES,
+  FORMULA_TYPES,
   GENDERS,
   LOP_BASES,
   REGISTRATION_TYPES,
+  REPORT_TYPES,
   ROLES,
   ROUNDING_MODES,
+  STATUTORY_VALUE_TYPES,
   WEEKLY_OFF_POLICIES,
 } from '../constants/index.js';
 
@@ -38,8 +44,13 @@ export const payrollPolicySchema = z.object({
     .regex(/^\d+(\.\d{1,2})?$/, 'Invalid OT multiplier')
     .default('2.00'),
   weeklyOffPolicy: z.enum(WEEKLY_OFF_POLICIES).default('PAID'),
+  earnedWageRounding: z.enum(['NONE', ...ROUNDING_MODES]).default('ROUND_HALF_UP'),
+  esiErRoundingLevel: z.enum(['TOTAL', 'PER_EMPLOYEE']).default('TOTAL'),
+  recentLeftMonths: z.number().int().min(0).max(24).default(3),
+  place: z.string().trim().max(120).optional(),
   roundingDefaults: z
     .object({
+      earnings: z.enum(['NONE', ...ROUNDING_MODES]).default('ROUND_HALF_UP'),
       epf: z.enum(ROUNDING_MODES).default('ROUND_HALF_UP'),
       esi: z.enum(ROUNDING_MODES).default('ROUND_UP'),
       pt: z.enum(ROUNDING_MODES).default('ROUND_HALF_UP'),
@@ -164,4 +175,175 @@ export const updateEmployeeSchema = createEmployeeSchema.partial();
 export const exitEmployeeSchema = z.object({
   doe: z.string().regex(isoDateRegex, 'DOE must be YYYY-MM-DD'),
   exitReason: z.string().trim().min(2).max(300),
+});
+
+const moneyStringSchema = z
+  .string()
+  .trim()
+  .regex(/^\d+(\.\d{1,2})?$/, 'Must be a non-negative amount with up to 2 decimals');
+
+export const createSalaryComponentSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .min(1)
+    .max(50)
+    .regex(/^[A-Z0-9_]+$/, 'Code must be uppercase alphanumeric with underscores'),
+  name: z.string().trim().min(2).max(150),
+  type: z.enum(COMPONENT_TYPES),
+  countsForEpfWage: z.boolean().default(false),
+  countsForEsiWage: z.boolean().default(false),
+  countsForPtWage: z.boolean().default(true),
+  isFixed: z.boolean().default(true),
+  isProRata: z.boolean().default(true),
+  formulaType: z.enum(FORMULA_TYPES).default('FIXED'),
+  formulaValue: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,4})?$/, 'Invalid formula value')
+    .nullable()
+    .optional(),
+  displayOrder: z.coerce.number().int().min(0).max(999).default(0),
+});
+
+export const updateSalaryComponentSchema = createSalaryComponentSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const salaryStructureItemSchema = z.object({
+  componentId: uuidSchema,
+  defaultAmount: moneyStringSchema.default('0.00'),
+  formulaType: z.enum(FORMULA_TYPES).default('FIXED'),
+  formulaValue: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,4})?$/)
+    .nullable()
+    .optional(),
+});
+
+export const createSalaryStructureSchema = z.object({
+  name: z.string().trim().min(2).max(150),
+  description: z.string().trim().max(500).optional().or(z.literal('')),
+  components: z.array(salaryStructureItemSchema).min(1, 'At least one component is required'),
+});
+
+export const updateSalaryStructureSchema = createSalaryStructureSchema.partial().extend({
+  isActive: z.boolean().optional(),
+});
+
+export const createSalaryRevisionSchema = z.object({
+  structureId: uuidSchema.nullable().optional(),
+  effectiveFrom: z.string().regex(isoDateRegex, 'Effective date must be YYYY-MM-DD'),
+  ctcMonthly: moneyStringSchema.optional(),
+  revisionReason: z.string().trim().max(300).optional().or(z.literal('')),
+  components: z
+    .array(
+      z.object({
+        componentId: uuidSchema,
+        amount: moneyStringSchema,
+      }),
+    )
+    .min(1, 'At least one salary component amount is required'),
+});
+
+export const upsertStatutoryConfigSchema = z.object({
+  companyId: uuidSchema.nullable().default(null),
+  key: z.enum(ALL_STATUTORY_KEYS),
+  value: z.string().trim().min(1).max(120),
+  valueType: z.enum(STATUTORY_VALUE_TYPES),
+  isCompanyOverridable: z.boolean().default(false),
+  description: z.string().trim().max(400).optional().or(z.literal('')),
+  effectiveFrom: z.string().regex(isoDateRegex, 'Effective from must be YYYY-MM-DD'),
+  effectiveTo: z
+    .string()
+    .regex(isoDateRegex, 'Effective to must be YYYY-MM-DD')
+    .nullable()
+    .optional(),
+});
+
+export const createPtSlabSchema = z.object({
+  companyId: uuidSchema.nullable().default(null),
+  state: z.string().trim().min(2).max(100),
+  jurisdiction: z.string().trim().max(120).nullable().optional(),
+  gender: z.enum(GENDERS).nullable().optional(),
+  fromAmount: moneyStringSchema,
+  toAmount: moneyStringSchema.nullable().optional(),
+  taxAmount: moneyStringSchema,
+  monthOverride: z.coerce.number().int().min(1).max(12).nullable().optional(),
+  effectiveFrom: z.string().regex(isoDateRegex, 'Effective from must be YYYY-MM-DD'),
+  effectiveTo: z
+    .string()
+    .regex(isoDateRegex, 'Effective to must be YYYY-MM-DD')
+    .nullable()
+    .optional(),
+});
+
+const nonNegativeDaysSchema = z.coerce
+  .number()
+  .min(0, 'Days cannot be negative')
+  .max(31, 'Days cannot exceed 31');
+
+export const attendanceColumnMappingSchema = z.object({
+  employeeCode: z.string().trim().min(1, 'Employee code column is required'),
+  presentDays: z.string().trim().min(1, 'Present days column is required'),
+  paidLeaveDays: z.string().trim().optional().default(''),
+  weeklyOffDays: z.string().trim().optional().default(''),
+  holidayDays: z.string().trim().optional().default(''),
+  lopDays: z.string().trim().optional().default(''),
+  otHours: z.string().trim().optional().default(''),
+  esiZeroWageReasonCode: z.string().trim().optional().default(''),
+});
+
+export const attendanceGridEntrySchema = z.object({
+  employeeId: uuidSchema,
+  presentDays: nonNegativeDaysSchema,
+  paidLeaveDays: nonNegativeDaysSchema.default(0),
+  weeklyOffDays: nonNegativeDaysSchema.default(0),
+  holidayDays: nonNegativeDaysSchema.default(0),
+  lopDays: nonNegativeDaysSchema.optional(),
+  otHours: z.coerce.number().min(0, 'OT hours cannot be negative').max(400).default(0),
+  esiZeroWageReasonCode: z
+    .string()
+    .trim()
+    .regex(/^\d{1,2}$/, 'Reason code must be numeric')
+    .nullable()
+    .optional()
+    .or(z.literal('')),
+});
+
+export const saveAttendanceGridSchema = z.object({
+  month: z.coerce.number().int().min(1).max(12),
+  year: z.coerce.number().int().min(2000).max(2100),
+  entries: z.array(attendanceGridEntrySchema).min(1),
+});
+
+export const createAdjustmentSchema = z.object({
+  month: z.coerce.number().int().min(1).max(12),
+  year: z.coerce.number().int().min(2000).max(2100),
+  employeeId: uuidSchema,
+  type: z.enum(ADJUSTMENT_TYPES),
+  description: z.string().trim().min(1).max(300),
+  amount: moneyStringSchema,
+  countsForEpf: z.boolean().default(false),
+  countsForEsi: z.boolean().default(false),
+  countsForPt: z.boolean().default(false),
+});
+
+export const payrollPeriodSchema = z.object({
+  month: z.coerce.number().int().min(1).max(12),
+  year: z.coerce.number().int().min(2000).max(2100),
+});
+
+export const unlockPayrollSchema = z.object({
+  month: z.coerce.number().int().min(1).max(12),
+  year: z.coerce.number().int().min(2000).max(2100),
+  reason: z.string().trim().min(5, 'Mandatory unlock reason (min 5 chars) is required').max(500),
+});
+
+export const generateReportSchema = z.object({
+  month: z.coerce.number().int().min(1).max(12),
+  year: z.coerce.number().int().min(2000).max(2100),
+  reportType: z.enum(REPORT_TYPES),
 });

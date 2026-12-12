@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
-import { ne } from 'drizzle-orm';
+import Decimal from 'decimal.js';
+import { eq, ne } from 'drizzle-orm';
 import { encryptSensitive, extractLast4, hashForLookup } from '../config/crypto.js';
 import { closeDb, getDb } from '../config/db.js';
 import { logger } from '../config/logger.js';
@@ -8,7 +9,14 @@ import {
   companies,
   companyRegistrations,
   employees,
+  employeeSalaries,
+  employeeSalaryComponents,
+  ptSlabs,
   roles,
+  salaryComponents,
+  salaryStructureComponents,
+  salaryStructures,
+  statutoryConfig,
   users,
 } from './schema/index.js';
 
@@ -103,11 +111,216 @@ async function seed() {
     },
   ];
 
-  const existingCompanies = await db.select().from(companies);
-  if (existingCompanies.length > 0) {
-    logger.info('Demo companies already exist; skipping company/employee demo seed');
-    return;
+  // 3. Seed Global Statutory Config Defaults (company_id = NULL)
+  const globalStatutorySeeds = [
+    {
+      companyId: null,
+      key: 'EPF_EE_RATE',
+      value: '0.12',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'Employee EPF contribution rate (12%)',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPF_EPS_RATE',
+      value: '0.0833',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'Employer EPS share rate (8.33%)',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPF_WAGE_CEILING',
+      value: '15000.00',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'Statutory EPF/EPS monthly wage ceiling',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPF_EPS_MAX_CAP',
+      value: '1250.00',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'Maximum monthly EPS contribution cap derived from wage ceiling',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPF_EDLI_RATE',
+      value: '0.005',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'Employer EDLI contribution rate (0.5%)',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPF_ADMIN_RATE',
+      value: '0.005',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'EPF administrative charges rate (0.5%)',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPF_ADMIN_MIN_AMOUNT',
+      value: '500.00',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: true,
+      description: 'Minimum monthly EPF admin charge per establishment',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPS_AGE_LIMIT',
+      value: '58',
+      valueType: 'INTEGER',
+      isCompanyOverridable: false,
+      description: 'Age cutoff after which EPS contribution stops and ER share goes to EPF',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'ESI_EE_RATE',
+      value: '0.0075',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'Employee ESI contribution rate (0.75%)',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'ESI_ER_RATE',
+      value: '0.0325',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'Employer ESI contribution rate (3.25%)',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'ESI_WAGE_CEILING',
+      value: '21000.00',
+      valueType: 'DECIMAL',
+      isCompanyOverridable: false,
+      description: 'Statutory ESIC monthly gross wage ceiling',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPF_ROUNDING',
+      value: 'ROUND_HALF_UP',
+      valueType: 'ROUNDING_MODE',
+      isCompanyOverridable: true,
+      description: 'EPF contribution rounding mode',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'ESI_ROUNDING',
+      value: 'ROUND_UP',
+      valueType: 'ROUNDING_MODE',
+      isCompanyOverridable: true,
+      description: 'ESI contribution rounding mode (rounds up to next rupee)',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'PT_ROUNDING',
+      value: 'ROUND_HALF_UP',
+      valueType: 'ROUNDING_MODE',
+      isCompanyOverridable: true,
+      description: 'Professional Tax rounding mode',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'NET_PAY_ROUNDING',
+      value: 'ROUND_HALF_UP',
+      valueType: 'ROUNDING_MODE',
+      isCompanyOverridable: true,
+      description: 'Net pay rounding mode',
+      effectiveFrom: '2020-04-01',
+    },
+    {
+      companyId: null,
+      key: 'EPF_ALLOW_VOLUNTARY_HIGHER_WAGE',
+      value: 'true',
+      valueType: 'BOOLEAN',
+      isCompanyOverridable: true,
+      description: 'Allow pf_on_actual_wages override above statutory ceiling',
+      effectiveFrom: '2020-04-01',
+    },
+  ];
+
+  for (const cfg of globalStatutorySeeds) {
+    await db.insert(statutoryConfig).values(cfg).onConflictDoNothing();
   }
+
+  // 4. Seed Karnataka PT Slabs (effective-dated historical + current)
+  const karnatakaPtSeeds = [
+    {
+      companyId: null,
+      state: 'Karnataka',
+      jurisdiction: null,
+      gender: null,
+      fromAmount: '0.00',
+      toAmount: '14999.99',
+      taxAmount: '0.00',
+      monthOverride: null,
+      effectiveFrom: '2015-04-01',
+      effectiveTo: '2023-03-31',
+    },
+    {
+      companyId: null,
+      state: 'Karnataka',
+      jurisdiction: null,
+      gender: null,
+      fromAmount: '15000.00',
+      toAmount: null,
+      taxAmount: '200.00',
+      monthOverride: null,
+      effectiveFrom: '2015-04-01',
+      effectiveTo: '2023-03-31',
+    },
+    {
+      companyId: null,
+      state: 'Karnataka',
+      jurisdiction: null,
+      gender: null,
+      fromAmount: '0.00',
+      toAmount: '24999.99',
+      taxAmount: '0.00',
+      monthOverride: null,
+      effectiveFrom: '2023-04-01',
+      effectiveTo: null,
+    },
+    {
+      companyId: null,
+      state: 'Karnataka',
+      jurisdiction: null,
+      gender: null,
+      fromAmount: '25000.00',
+      toAmount: null,
+      taxAmount: '200.00',
+      monthOverride: null,
+      effectiveFrom: '2023-04-01',
+      effectiveTo: null,
+    },
+  ];
+
+  for (const slab of karnatakaPtSeeds) {
+    await db.insert(ptSlabs).values(slab).onConflictDoNothing();
+  }
+
+  const existingCompanies = await db.select().from(companies);
+  if (existingCompanies.length === 0) {
 
   const firstNames = [
     'Raghav', 'Sneha', 'Karthik', 'Divya', 'Suresh',
@@ -230,6 +443,172 @@ async function seed() {
 
     await db.insert(employees).values(employeeInserts);
     logger.info({ company: company.name, employees: employeeInserts.length }, 'Seeded company');
+  }
+  }
+
+  // 5. Seed Default Salary Components, Structures & Initial Salaries for All Companies
+  const [adminUser] = await db.select().from(users).where(eq(users.email, 'admin')).limit(1);
+  if (!adminUser) return;
+
+  const allCompanies = await db.select().from(companies);
+  for (const company of allCompanies) {
+    const componentDefs = [
+      {
+        companyId: company.id,
+        code: 'BASIC',
+        name: 'Basic Salary',
+        type: 'EARNING',
+        countsForEpfWage: true,
+        countsForEsiWage: true,
+        countsForPtWage: true,
+        isFixed: true,
+        isProRata: true,
+        formulaType: 'PERCENT_OF_GROSS',
+        formulaValue: '50.0000',
+        displayOrder: 1,
+      },
+      {
+        companyId: company.id,
+        code: 'HRA',
+        name: 'House Rent Allowance',
+        type: 'EARNING',
+        countsForEpfWage: false,
+        countsForEsiWage: true,
+        countsForPtWage: true,
+        isFixed: true,
+        isProRata: true,
+        formulaType: 'PERCENT_OF_BASIC',
+        formulaValue: '40.0000',
+        displayOrder: 2,
+      },
+      {
+        companyId: company.id,
+        code: 'CONV',
+        name: 'Conveyance Allowance',
+        type: 'EARNING',
+        countsForEpfWage: true,
+        countsForEsiWage: true,
+        countsForPtWage: true,
+        isFixed: true,
+        isProRata: true,
+        formulaType: 'FIXED',
+        formulaValue: '1600.0000',
+        displayOrder: 3,
+      },
+      {
+        companyId: company.id,
+        code: 'SPL',
+        name: 'Special Allowance',
+        type: 'EARNING',
+        countsForEpfWage: true,
+        countsForEsiWage: true,
+        countsForPtWage: true,
+        isFixed: true,
+        isProRata: true,
+        formulaType: 'BALANCING',
+        formulaValue: null,
+        displayOrder: 4,
+      },
+    ];
+
+    for (const comp of componentDefs) {
+      await db.insert(salaryComponents).values(comp).onConflictDoNothing();
+    }
+
+    const companyComps = await db
+      .select()
+      .from(salaryComponents)
+      .where(eq(salaryComponents.companyId, company.id));
+    const compByCode = new Map(companyComps.map((c) => [c.code, c]));
+
+    await db
+      .insert(salaryStructures)
+      .values({
+        companyId: company.id,
+        name: 'Standard Staff Structure',
+        description: '50% Basic, 40% of Basic HRA, 1600 Conveyance, Balancing Special Allowance',
+      })
+      .onConflictDoNothing();
+
+    const [structure] = await db
+      .select()
+      .from(salaryStructures)
+      .where(eq(salaryStructures.companyId, company.id))
+      .limit(1);
+
+    if (structure) {
+      for (const comp of companyComps) {
+        await db
+          .insert(salaryStructureComponents)
+          .values({
+            companyId: company.id,
+            structureId: structure.id,
+            componentId: comp.id,
+            defaultAmount: comp.code === 'CONV' ? '1600.00' : '0.00',
+            formulaType: comp.formulaType,
+            formulaValue: comp.formulaValue,
+          })
+          .onConflictDoNothing();
+      }
+    }
+
+    const companyEmployees = await db
+      .select()
+      .from(employees)
+      .where(eq(employees.companyId, company.id));
+
+    for (let idx = 0; idx < companyEmployees.length; idx++) {
+      const emp = companyEmployees[idx];
+      const existingSal = await db
+        .select()
+        .from(employeeSalaries)
+        .where(eq(employeeSalaries.employeeId, emp.id))
+        .limit(1);
+      if (existingSal.length > 0) continue;
+
+      // Realistic spread: indices 0-9 higher pay (28k-45k), 10-24 ESI-range (16k-20.5k)
+      const gross =
+        idx < 10
+          ? new Decimal(28000).plus(idx * 1800)
+          : new Decimal(16000).plus((idx - 10) * 300);
+      const basic = gross.mul('0.50').toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const hra = basic.mul('0.40').toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const conv = new Decimal('1600.00');
+      const spl = gross.minus(basic).minus(hra).minus(conv);
+
+      const [salaryRow] = await db
+        .insert(employeeSalaries)
+        .values({
+          companyId: company.id,
+          employeeId: emp.id,
+          structureId: structure?.id ?? null,
+          effectiveFrom: emp.doj,
+          effectiveTo: null,
+          ctcMonthly: gross.toFixed(2),
+          grossMonthly: gross.toFixed(2),
+          revisionReason: 'Initial appointment package',
+          createdBy: adminUser.id,
+        })
+        .returning();
+
+      const compAmounts = [
+        { code: 'BASIC', amount: basic.toFixed(2) },
+        { code: 'HRA', amount: hra.toFixed(2) },
+        { code: 'CONV', amount: conv.toFixed(2) },
+        { code: 'SPL', amount: spl.toFixed(2) },
+      ];
+
+      await db.insert(employeeSalaryComponents).values(
+        compAmounts
+          .filter((item) => compByCode.has(item.code))
+          .map((item) => ({
+            companyId: company.id,
+            employeeSalaryId: salaryRow.id,
+            componentId: compByCode.get(item.code).id,
+            amount: item.amount,
+          })),
+      );
+    }
   }
 }
 

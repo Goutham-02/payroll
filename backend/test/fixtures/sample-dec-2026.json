@@ -1,0 +1,99 @@
+{
+  "description": "Golden-file fixture for Dec 2026 payroll (drop real past months here to compare)",
+  "period": { "month": 12, "year": 2026, "daysInMonth": 31 },
+  "companyPolicy": {
+    "lopBasis": "CALENDAR_DAYS",
+    "otMultiplier": "2.00",
+    "weeklyOffPolicy": "PAID",
+    "roundingDefaults": {
+      "epf": "ROUND_HALF_UP",
+      "esi": "ROUND_UP",
+      "pt": "ROUND_HALF_UP",
+      "netPay": "ROUND_HALF_UP"
+    }
+  },
+  "statutoryConfig": {
+    "EPF_EE_RATE": { "value": "0.12" },
+    "EPF_EPS_RATE": { "value": "0.0833" },
+    "EPF_WAGE_CEILING": { "value": "15000.00" },
+    "EPF_EPS_MAX_CAP": { "value": "1250.00" },
+    "EPF_EDLI_RATE": { "value": "0.005" },
+    "EPF_ADMIN_RATE": { "value": "0.005" },
+    "EPS_AGE_LIMIT": { "value": "58" },
+    "EPF_ROUNDING": { "value": "ROUND_HALF_UP" },
+    "EPF_ALLOW_VOLUNTARY_HIGHER_WAGE": { "value": "true" },
+    "ESI_EE_RATE": { "value": "0.0075" },
+    "ESI_ER_RATE": { "value": "0.0325" },
+    "ESI_WAGE_CEILING": { "value": "21000.00" },
+    "ESI_ROUNDING": { "value": "ROUND_UP" },
+    "PT_ROUNDING": { "value": "ROUND_HALF_UP" },
+    "NET_PAY_ROUNDING": { "value": "ROUND_HALF_UP" }
+  },
+  "ptSlabs": [
+    {
+      "state": "Karnataka",
+      "jurisdiction": null,
+      "gender": null,
+      "fromAmount": "0.00",
+      "toAmount": "24999.99",
+      "taxAmount": "0.00",
+      "monthOverride": null
+    },
+    {
+      "state": "Karnataka",
+      "jurisdiction": null,
+      "gender": null,
+      "fromAmount": "25000.00",
+      "toAmount": null,
+      "taxAmount": "200.00",
+      "monthOverride": null
+    }
+  ],
+  "cases": [
+    {
+      "name": "Standard ESI-covered employee with full attendance",
+      "input": {
+        "employee": {
+          "id": "emp-1",
+          "employeeCode": "KPM011",
+          "name": "Harish Menon",
+          "branchId": "br-1",
+          "gender": "MALE",
+          "dob": "1992-06-15",
+          "doj": "2022-01-01",
+          "pfApplicable": true,
+          "esiApplicable": true,
+          "pfOnActualWages": false,
+          "ptApplicable": true
+        },
+        "salary": {
+          "components": [
+            { "code": "BASIC", "type": "EARNING", "amount": "10000.00", "countsForEpfWage": true, "countsForEsiWage": true, "countsForPtWage": true, "isProRata": true },
+            { "code": "HRA", "type": "EARNING", "amount": "4000.00", "countsForEpfWage": false, "countsForEsiWage": true, "countsForPtWage": true, "isProRata": true },
+            { "code": "SPL", "type": "EARNING", "amount": "6100.00", "countsForEpfWage": true, "countsForEsiWage": true, "countsForPtWage": true, "isProRata": true }
+          ]
+        },
+        "attendance": { "payableDays": "31.00", "lopDays": "0.00", "ncpDays": "0.00", "otHours": "0.00" },
+        "adjustments": []
+      },
+      "expected": {
+        "grossWages": "20100.00",
+        "earnedGross": "20100.00",
+        "epfWage": "16100.00",
+        "epsWage": "15000.00",
+        "edliWage": "15000.00",
+        "eeEpf": "1800.00",
+        "erEps": "1250.00",
+        "erEpfDiff": "550.00",
+        "edli": "75.00",
+        "adminCharges": "75.00",
+        "esiWage": "20100.00",
+        "eeEsi": "151.00",
+        "erEsi": "654.00",
+        "pt": "0.00",
+        "totalDeductions": "1951.00",
+        "netPay": "18149.00"
+      }
+    }
+  ]
+}

@@ -53,15 +53,51 @@ export async function apiRequest(path, options = {}, retryOnAuth = true) {
     }
   }
 
-  const payload = await response.json();
-  if (!response.ok || !payload.success) {
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.success) {
     throw new ApiClientError(
       response.status,
-      payload.error?.code ?? 'INTERNAL_ERROR',
-      payload.error?.message ?? 'Request failed',
-      payload.error?.details,
+      payload?.error?.code ?? 'INTERNAL_ERROR',
+      payload?.error?.message ?? `Request failed (HTTP ${response.status})`,
+      payload?.error?.details,
     );
   }
 
   return payload.data;
+}
+
+export async function apiDownload(path, fallbackFileName = 'report') {
+  const response = await fetch(`${API_BASE}${path}`, {
+    method: 'GET',
+    credentials: 'include',
+  });
+
+  if (!response.ok) {
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      // Ignore parse errors for non-JSON responses
+    }
+    throw new ApiClientError(
+      response.status,
+      payload?.error?.code ?? 'INTERNAL_ERROR',
+      payload?.error?.message ?? 'Download failed',
+      payload?.error?.details,
+    );
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const fileName = match?.[1] ?? fallbackFileName;
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }

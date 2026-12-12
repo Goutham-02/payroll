@@ -82,7 +82,7 @@ export function DashboardPage() {
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-google-border bg-white">
+            <tbody className="divide-y divide-google-border bg-google-surface">
               {isLoading ? (
                 <tr>
                   <td colSpan={3} className="px-6 py-8 text-center text-google-textMuted">

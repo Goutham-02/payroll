@@ -249,7 +249,7 @@ export function EmployeesPage() {
               id="emp-status-filter"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-lg border border-google-border bg-white px-3 py-2 text-sm text-google-text"
+              className="rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
             >
               <option value="">All Statuses</option>
               <option value="ACTIVE">Active</option>
@@ -284,7 +284,7 @@ export function EmployeesPage() {
                 </tr>
               ))}
             </thead>
-            <tbody className="divide-y divide-google-border bg-white">
+            <tbody className="divide-y divide-google-border bg-google-surface">
               {isLoading ? (
                 <tr>
                   <td colSpan={columns.length} className="px-4 py-8 text-center text-google-textMuted">
@@ -335,7 +335,7 @@ export function EmployeesPage() {
             </label>
             <select
               id="e-branch"
-              className="w-full rounded-lg border border-google-border bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
               {...empForm.register('branchId')}
             >
               {branches.map((b) => (
@@ -357,7 +357,7 @@ export function EmployeesPage() {
             </label>
             <select
               id="e-gender"
-              className="w-full rounded-lg border border-google-border bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
               {...empForm.register('gender')}
             >
               <option value="MALE">Male</option>

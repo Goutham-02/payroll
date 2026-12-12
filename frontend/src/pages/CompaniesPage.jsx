@@ -34,12 +34,23 @@ export function CompaniesPage() {
   const companyForm = useForm({
     resolver: zodResolver(createCompanySchema),
     defaultValues: {
+      name: '',
+      pan: '',
+      tan: '',
+      address: '',
+      city: '',
+      state: 'Karnataka',
+      pincode: '',
       payrollPolicy: {
-        lopBasis: 'CALENDAR_DAYS',
+        lopBasis: 'FIXED_26',
         otMultiplier: '2.00',
         weeklyOffPolicy: 'PAID',
+        earnedWageRounding: 'ROUND_HALF_UP',
+        esiErRoundingLevel: 'TOTAL',
+        recentLeftMonths: 3,
         grossVarianceThresholdPct: '25.00',
         roundingDefaults: {
+          earnings: 'ROUND_HALF_UP',
           epf: 'ROUND_HALF_UP',
           esi: 'ROUND_UP',
           pt: 'ROUND_HALF_UP',
@@ -51,13 +62,27 @@ export function CompaniesPage() {
 
   const branchForm = useForm({
     resolver: zodResolver(createBranchSchema),
-    defaultValues: { isHeadOffice: false },
+    defaultValues: { code: '', name: '', state: 'Karnataka', isHeadOffice: false },
   });
 
   const regForm = useForm({
     resolver: zodResolver(createRegistrationSchema),
-    defaultValues: { type: 'EPFO', effectiveFrom: '2025-04-01' },
+    defaultValues: {
+      type: 'EPFO',
+      registrationCode: '',
+      state: 'Karnataka',
+      effectiveFrom: '2025-04-01',
+    },
   });
+
+  const formatApiError = (err, fallback) => {
+    if (!(err instanceof ApiClientError)) return fallback;
+    if (Array.isArray(err.details) && err.details.length > 0) {
+      const first = err.details.map((d) => `${d.path ? `${d.path}: ` : ''}${d.message}`).join('; ');
+      return `${err.message} (${first})`;
+    }
+    return err.message;
+  };
 
   const createCompanyMutation = useMutation({
     mutationFn: (payload) =>
@@ -66,13 +91,18 @@ export function CompaniesPage() {
         body: JSON.stringify(payload),
       }),
     onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: ['companies'] });
+      setErrorMsg(null);
+      queryClient.setQueryData(['companies'], (prev = []) =>
+        prev.some((c) => c.id === created.id) ? prev : [...prev, created],
+      );
       setSelectedCompanyId(created.id);
+      void queryClient.invalidateQueries({ queryKey: ['companies'] });
+      void queryClient.invalidateQueries({ queryKey: ['payroll-pending'] });
       setCompanyModalOpen(false);
       companyForm.reset();
     },
     onError: (err) => {
-      setErrorMsg(err instanceof ApiClientError ? err.message : 'Failed to create company');
+      setErrorMsg(formatApiError(err, 'Failed to create company'));
     },
   });
 
@@ -143,7 +173,7 @@ export function CompaniesPage() {
               className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
                 active
                   ? 'border-google-blue bg-google-blueSoft text-google-blueText'
-                  : 'border-google-border bg-white text-google-textMuted hover:bg-google-surfaceAlt'
+                  : 'border-google-border bg-google-surface text-google-textMuted hover:bg-google-surfaceAlt'
               }`}
             >
               <Building2 className="h-4 w-4" aria-hidden="true" />
@@ -300,50 +330,96 @@ export function CompaniesPage() {
           </div>
         )}
         <form
-          onSubmit={companyForm.handleSubmit((v) => createCompanyMutation.mutate(v))}
+          onSubmit={companyForm.handleSubmit(
+            (v) => {
+              setErrorMsg(null);
+              createCompanyMutation.mutate(v);
+            },
+            (errors) => {
+              const firstMsg = Object.values(errors)
+                .map((e) => e?.message)
+                .filter(Boolean)[0];
+              setErrorMsg(firstMsg ?? 'Please fix the highlighted validation errors before saving.');
+            },
+          )}
           className="grid gap-4 sm:grid-cols-2"
         >
           <div className="sm:col-span-2">
             <label htmlFor="c-name" className="mb-1 block text-xs font-medium text-google-text">
               Company Name
             </label>
-            <Input id="c-name" {...companyForm.register('name')} />
+            <Input id="c-name" placeholder="Nandi Marketing" {...companyForm.register('name')} />
+            {companyForm.formState.errors.name && (
+              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.name.message}</p>
+            )}
           </div>
           <div>
             <label htmlFor="c-pan" className="mb-1 block text-xs font-medium text-google-text">
-              PAN
+              PAN (10 chars, e.g. ABCDE1234F)
             </label>
             <Input id="c-pan" placeholder="ABCDE1234F" {...companyForm.register('pan')} />
+            {companyForm.formState.errors.pan && (
+              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.pan.message}</p>
+            )}
           </div>
           <div>
             <label htmlFor="c-tan" className="mb-1 block text-xs font-medium text-google-text">
-              TAN (optional)
+              TAN (optional, e.g. BLRA12345B)
             </label>
             <Input id="c-tan" placeholder="BLRA12345B" {...companyForm.register('tan')} />
+            {companyForm.formState.errors.tan && (
+              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.tan.message}</p>
+            )}
           </div>
           <div className="sm:col-span-2">
             <label htmlFor="c-addr" className="mb-1 block text-xs font-medium text-google-text">
               Registered Address
             </label>
-            <Input id="c-addr" {...companyForm.register('address')} />
+            <Input id="c-addr" placeholder="Main Road, Tumkur" {...companyForm.register('address')} />
+            {companyForm.formState.errors.address && (
+              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.address.message}</p>
+            )}
           </div>
           <div>
             <label htmlFor="c-city" className="mb-1 block text-xs font-medium text-google-text">
               City
             </label>
-            <Input id="c-city" {...companyForm.register('city')} />
+            <Input id="c-city" placeholder="Tumkur" {...companyForm.register('city')} />
+            {companyForm.formState.errors.city && (
+              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.city.message}</p>
+            )}
           </div>
           <div>
             <label htmlFor="c-state" className="mb-1 block text-xs font-medium text-google-text">
               State
             </label>
-            <Input id="c-state" defaultValue="Karnataka" {...companyForm.register('state')} />
+            <Input id="c-state" {...companyForm.register('state')} />
+            {companyForm.formState.errors.state && (
+              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.state.message}</p>
+            )}
           </div>
           <div>
             <label htmlFor="c-pin" className="mb-1 block text-xs font-medium text-google-text">
-              Pincode
+              Pincode (6 digits)
             </label>
             <Input id="c-pin" placeholder="560001" {...companyForm.register('pincode')} />
+            {companyForm.formState.errors.pincode && (
+              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.pincode.message}</p>
+            )}
+          </div>
+          <div>
+            <label htmlFor="c-lop" className="mb-1 block text-xs font-medium text-google-text">
+              LOP / Wage Day Basis
+            </label>
+            <select
+              id="c-lop"
+              className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
+              {...companyForm.register('payrollPolicy.lopBasis')}
+            >
+              <option value="FIXED_26">Fixed 26 Days</option>
+              <option value="CALENDAR_DAYS">Calendar Days</option>
+              <option value="FIXED_30">Fixed 30 Days</option>
+            </select>
           </div>
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setCompanyModalOpen(false)}>
@@ -421,7 +497,7 @@ export function CompaniesPage() {
             </label>
             <select
               id="r-type"
-              className="w-full rounded-lg border border-google-border bg-white px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
               {...regForm.register('type')}
             >
               {REGISTRATION_TYPES.map((t) => (

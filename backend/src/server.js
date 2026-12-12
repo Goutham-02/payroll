@@ -12,7 +12,14 @@ const server = app.listen(env.PORT, () => {
 
 async function shutdown(signal) {
   logger.info({ signal }, 'Shutting down server');
+  const forceTimer = setTimeout(() => {
+    logger.warn('Forced exit after shutdown timeout');
+    process.exit(1);
+  }, 10_000);
+  forceTimer.unref();
+
   server.close(async () => {
+    clearTimeout(forceTimer);
     await closeDb();
     process.exit(0);
   });

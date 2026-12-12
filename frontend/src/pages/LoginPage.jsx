@@ -1,15 +1,17 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { loginSchema } from '@payroll/shared';
-import { Eye, EyeOff, FileSpreadsheet } from 'lucide-react';
+import { Eye, EyeOff, FileSpreadsheet, Moon, Sun } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card } from '../components/ui/Primitives';
 import { useAuth } from '../hooks/useAuth';
+import { useTheme } from '../hooks/useTheme';
 import { ApiClientError } from '../lib/apiClient';
 
 export function LoginPage() {
   const { login } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState(null);
@@ -38,7 +40,21 @@ export function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-google-canvas px-4 py-12">
+    <main className="relative flex min-h-dvh items-center justify-center bg-google-canvas px-4 py-12">
+      <button
+        type="button"
+        onClick={toggleTheme}
+        aria-pressed={theme === 'dark'}
+        aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+        className="absolute right-5 top-5 inline-flex h-10 w-10 items-center justify-center rounded-full border border-google-border bg-google-surface text-google-textMuted hover:bg-google-surfaceAlt hover:text-google-text"
+      >
+        {theme === 'dark' ? (
+          <Sun className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <Moon className="h-4 w-4" aria-hidden="true" />
+        )}
+      </button>
       <Card className="w-full max-w-[440px] rounded-3xl p-8 sm:p-10">
         <div className="mb-8 flex flex-col items-center text-center">
           <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-google-blue text-white shadow-sm">
@@ -74,7 +90,7 @@ export function LoginPage() {
               enterKeyHint="next"
               aria-invalid={errors.username ? 'true' : 'false'}
               aria-describedby={errors.username ? 'username-error' : undefined}
-              className="min-h-[44px] w-full rounded-xl border border-google-border bg-white px-3.5 py-2.5 text-sm text-google-text focus:border-google-blue focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-google-border bg-google-surface px-3.5 py-2.5 text-sm text-google-text focus:border-google-blue focus:outline-none"
               {...register('username')}
             />
             {errors.username && (
@@ -99,7 +115,7 @@ export function LoginPage() {
                 enterKeyHint="done"
                 aria-invalid={errors.password ? 'true' : 'false'}
                 aria-describedby={errors.password ? 'password-error' : undefined}
-                className="min-h-[44px] w-full rounded-xl border border-google-border bg-white px-3.5 py-2.5 pr-11 text-sm text-google-text focus:border-google-blue focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-google-border bg-google-surface px-3.5 py-2.5 pr-11 text-sm text-google-text focus:border-google-blue focus:outline-none"
                 {...register('password')}
               />
               <button

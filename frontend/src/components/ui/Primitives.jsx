@@ -1,12 +1,14 @@
+import { forwardRef } from 'react';
 import { cn } from '../../lib/apiClient';
 
 export function Button({ variant = 'primary', className, children, ...props }) {
   const styles = {
-    primary: 'bg-google-blue text-white hover:bg-google-blueHover shadow-sm disabled:opacity-50',
+    primary:
+      'bg-[#1a73e8] text-white hover:bg-[#1557b0] shadow-sm disabled:opacity-50',
     secondary:
-      'bg-white text-google-text border border-google-border hover:bg-google-surfaceAlt disabled:opacity-50',
+      'bg-google-surface text-google-text border border-google-border hover:bg-google-surfaceAlt disabled:opacity-50',
     ghost: 'bg-transparent text-google-textMuted hover:bg-google-surfaceAlt',
-    danger: 'bg-google-red text-white hover:opacity-90 disabled:opacity-50',
+    danger: 'bg-[#d93025] text-white hover:opacity-90 disabled:opacity-50',
   };
 
   return (
@@ -36,17 +38,18 @@ export function Card({ className, children }) {
   );
 }
 
-export function Input({ className, ...props }) {
+export const Input = forwardRef(function Input({ className, ...props }, ref) {
   return (
     <input
+      ref={ref}
       className={cn(
-        'w-full rounded-lg border border-google-border bg-white px-3 py-2 text-sm text-google-text placeholder:text-google-textMuted focus:border-google-blue focus:outline-none',
+        'w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text placeholder:text-google-textMuted focus:border-google-blue focus:outline-none',
         className,
       )}
       {...props}
     />
   );
-}
+});
 
 export function StatusPill({ tone = 'neutral', children }) {
   const tones = {
