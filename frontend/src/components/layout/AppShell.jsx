@@ -93,7 +93,7 @@ export function AppShell({ children }) {
             </div>
             <div>
               <span className="text-base font-semibold tracking-tight text-google-text">
-                Payroll Desk
+                Payroll
               </span>
             </div>
           </div>

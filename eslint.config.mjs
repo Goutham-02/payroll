@@ -49,5 +49,9 @@ export default [
       'no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_|^[A-Z]' }],
     },
   },
+  {
+    files: ['electron/**/*.cjs'],
+    languageOptions: { globals: { ...globals.node } },
+  },
   prettierConfig,
 ];

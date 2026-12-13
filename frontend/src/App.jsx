@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth } from './hooks/useAuth';
 import { ThemeProvider } from './hooks/useTheme';
@@ -70,16 +70,17 @@ function ProtectedRoutes() {
 }
 
 export function App() {
+  const Router = window.desktopUpdates ? HashRouter : BrowserRouter;
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <BrowserRouter>
+          <Router>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/*" element={<ProtectedRoutes />} />
             </Routes>
-          </BrowserRouter>
+          </Router>
         </AuthProvider>
       </QueryClientProvider>
     </ThemeProvider>

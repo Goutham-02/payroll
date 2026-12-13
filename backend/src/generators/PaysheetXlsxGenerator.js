@@ -223,7 +223,7 @@ export class PaysheetXlsxGenerator {
       (place ? `${company.name}, ${place}` : company.name);
 
     const wb = new ExcelJS.Workbook();
-    wb.creator = 'Payroll Desk';
+    wb.creator = 'Payroll';
 
     // =========================================================================
     // SHEET 1: Paysheet (Landscape, A4, Fit to 1 page wide x 1 page tall)

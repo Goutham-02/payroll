@@ -16,7 +16,8 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   DATA_ENCRYPTION_KEY: hexKeySchema,
   DATA_HASH_KEY: hexKeySchema,
-  CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  CORS_ORIGINS: z.string().default('http://localhost:5173,http://localhost:4179'),
+  COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
   COOKIE_SECURE: z
     .string()
     .optional()

@@ -17,11 +17,15 @@
     "format:check": "prettier --check \"**/*.{js,jsx,json,md}\"",
     "db:generate": "npm --workspace=backend run db:generate",
     "db:migrate": "npm --workspace=backend run db:migrate",
-    "db:seed": "npm --workspace=backend run db:seed"
+    "db:seed": "npm --workspace=backend run db:seed",
+    "desktop:build": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "desktop:release": "npm run build && electron-builder --win nsis --x64 --publish always"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
     "concurrently": "^9.1.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.17.0",
     "eslint-config-prettier": "^9.1.0",
     "eslint-plugin-react-hooks": "^5.1.0",
@@ -31,5 +35,38 @@
   },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "com.payroll.app",
+    "productName": "Payroll",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**/*",
+      "frontend/dist/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Goutham-02",
+        "repo": "payroll",
+        "releaseType": "release"
+      }
+    ]
   }
 }

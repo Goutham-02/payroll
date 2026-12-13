@@ -8,7 +8,7 @@ function setAuthCookies(res, accessToken, refreshToken) {
   const baseOptions = {
     httpOnly: true,
     secure: env.COOKIE_SECURE || env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    sameSite: env.COOKIE_SAME_SITE,
     path: '/',
   };
 
