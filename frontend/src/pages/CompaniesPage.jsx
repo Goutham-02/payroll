@@ -6,7 +6,7 @@ import {
   REGISTRATION_TYPES,
 } from '@payroll/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, MapPin, Plus, Shield } from 'lucide-react';
+import { CalendarDays, MapPin, Plus, Shield } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ModalDialog } from '../components/ui/ModalDialog';
@@ -14,10 +14,97 @@ import { Button, Card, Input, StatusPill } from '../components/ui/Primitives';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { ApiClientError, apiRequest } from '../lib/apiClient';
+import { payDayOptions } from '../lib/payrollWorkflow';
+
+function PayDaysSettings({ firm, canEdit }) {
+  const queryClient = useQueryClient();
+  const [choice, setChoice] = useState(null);
+  const basis = firm.payrollPolicy?.lopBasis ?? 'CALENDAR_DAYS';
+  const save = useMutation({
+    mutationFn: (lopBasis) =>
+      apiRequest(`/companies/${firm.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ payrollPolicy: { lopBasis } }),
+      }),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData(['company-details', firm.id], (current) => ({
+        ...current,
+        ...updated,
+      }));
+      setChoice(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['companies'] }),
+        queryClient.invalidateQueries({ queryKey: ['attendance-grid', firm.id] }),
+      ]);
+    },
+  });
+
+  return (
+    <Card className="p-5 sm:p-6">
+      <h2 className="flex items-center gap-2 text-lg font-medium">
+        <CalendarDays size={19} className="text-google-textMuted" aria-hidden="true" />
+        Payroll days
+      </h2>
+      <p className="mt-2 text-sm text-google-textMuted">
+        Choose how many days count as a full month when calculating partial pay and overtime.
+      </p>
+      {canEdit ? (
+        <form
+          className="mt-4 space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (choice && choice !== basis && !save.isPending) save.mutate(choice);
+          }}
+        >
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <label htmlFor="firm-pay-days" className="mb-1 block text-sm font-medium">
+                Days used to calculate pay
+              </label>
+              <select
+                id="firm-pay-days"
+                className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm"
+                value={choice ?? basis}
+                disabled={save.isPending}
+                onChange={(event) => {
+                  save.reset();
+                  setChoice(event.target.value);
+                }}
+              >
+                {Object.entries(payDayOptions).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button type="submit" disabled={!choice || choice === basis || save.isPending}>
+              {save.isPending ? 'Saving…' : 'Save payroll days'}
+            </Button>
+          </div>
+          {save.isSuccess && (
+            <p role="status" className="text-sm text-google-green">
+              Payroll days saved for {firm.name}. Recalculate any open run to use this setting.
+            </p>
+          )}
+          {save.isError && (
+            <p role="alert" className="text-sm text-google-red">
+              Couldn’t save payroll days. {save.error.message}
+            </p>
+          )}
+        </form>
+      ) : (
+        <p className="mt-3 text-sm font-medium">
+          {payDayOptions[basis] ?? payDayOptions.CALENDAR_DAYS}
+        </p>
+      )}
+    </Card>
+  );
+}
 
 export function CompaniesPage() {
   const { user } = useAuth();
-  const { companies, selectedCompanyId, setSelectedCompanyId } = useWorkspace();
+  const { selectedCompanyId, setSelectedCompanyId } = useWorkspace();
   const queryClient = useQueryClient();
 
   const [companyModalOpen, setCompanyModalOpen] = useState(false);
@@ -25,11 +112,12 @@ export function CompaniesPage() {
   const [regModalOpen, setRegModalOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  const { data: details } = useQuery({
+  const companyDetails = useQuery({
     queryKey: ['company-details', selectedCompanyId],
     queryFn: () => apiRequest(`/companies/${selectedCompanyId}`),
     enabled: Boolean(selectedCompanyId),
   });
+  const details = companyDetails.data;
 
   const companyForm = useForm({
     resolver: zodResolver(createCompanySchema),
@@ -42,7 +130,7 @@ export function CompaniesPage() {
       state: 'Karnataka',
       pincode: '',
       payrollPolicy: {
-        lopBasis: 'FIXED_26',
+        lopBasis: 'CALENDAR_DAYS',
         otMultiplier: '2.00',
         weeklyOffPolicy: 'PAID',
         earnedWageRounding: 'ROUND_HALF_UP',
@@ -142,11 +230,9 @@ export function CompaniesPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-google-text">
-            Client Firms & Statutory Registrations
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-google-text">Client firms</h1>
           <p className="mt-1 text-sm text-google-textMuted">
-            Configure client company profiles, branches, EPFO/ESIC/PT codes, and payroll policy.
+            Manage firm details, payroll days, branches, and registrations.
           </p>
         </div>
         {user?.role === 'ADMIN' && (
@@ -162,26 +248,21 @@ export function CompaniesPage() {
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {companies.map((c) => {
-          const active = c.id === selectedCompanyId;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setSelectedCompanyId(c.id)}
-              className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
-                active
-                  ? 'border-google-blue bg-google-blueSoft text-google-blueText'
-                  : 'border-google-border bg-google-surface text-google-textMuted hover:bg-google-surfaceAlt'
-              }`}
-            >
-              <Building2 className="h-4 w-4" aria-hidden="true" />
-              {c.name}
-            </button>
-          );
-        })}
-      </div>
+      {companyDetails.isLoading && (
+        <p role="status" className="text-sm text-google-textMuted">
+          Loading firm details…
+        </p>
+      )}
+      {companyDetails.isError && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-sm text-google-red">
+            Couldn’t load firm details.
+          </p>
+          <Button variant="secondary" onClick={() => companyDetails.refetch()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {details && (
         <div className="grid gap-6 lg:grid-cols-2">
@@ -189,9 +270,13 @@ export function CompaniesPage() {
             <div className="flex items-start justify-between">
               <div>
                 <h2 className="text-lg font-medium text-google-text">{details.name}</h2>
-                <p className="text-sm text-google-textMuted">{details.legalName ?? details.address}</p>
+                <p className="text-sm text-google-textMuted">
+                  {details.legalName ?? details.address}
+                </p>
               </div>
-              <StatusPill tone="green">Active</StatusPill>
+              <StatusPill tone={details.isActive ? 'green' : 'neutral'}>
+                {details.isActive ? 'Active' : 'Inactive'}
+              </StatusPill>
             </div>
 
             <dl className="mt-5 grid grid-cols-2 gap-4 text-sm">
@@ -209,14 +294,14 @@ export function CompaniesPage() {
                   {details.city}, {details.state} ({details.pincode})
                 </dd>
               </div>
-              <div>
-                <dt className="text-xs font-medium text-google-textMuted">Payroll Policy</dt>
-                <dd className="mt-0.5 text-google-text">
-                  {details.payrollPolicy.lopBasis} · OT {details.payrollPolicy.otMultiplier}x
-                </dd>
-              </div>
             </dl>
           </Card>
+
+          <PayDaysSettings
+            key={details.id}
+            firm={details}
+            canEdit={['ADMIN', 'CONSULTANT'].includes(user.role)}
+          />
 
           <Card className="p-6">
             <div className="flex items-center justify-between">
@@ -255,9 +340,7 @@ export function CompaniesPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Shield className="h-5 w-5 text-google-green" aria-hidden="true" />
-                <h2 className="text-lg font-medium text-google-text">
-                  Statutory Registrations (EPFO / ESIC / PT / LWF)
-                </h2>
+                <h2 className="text-lg font-medium text-google-text">Payroll registrations</h2>
               </div>
               {(user?.role === 'ADMIN' || user?.role === 'CONSULTANT') && (
                 <Button
@@ -273,7 +356,12 @@ export function CompaniesPage() {
               )}
             </div>
 
-            <div className="table-wrapper mt-4" tabIndex={0} role="region" aria-label="Statutory registrations">
+            <div
+              className="table-wrapper mt-4"
+              tabIndex={0}
+              role="region"
+              aria-label="Statutory registrations"
+            >
               <table className="text-left text-sm">
                 <thead className="border-b border-google-border text-xs uppercase text-google-textMuted">
                   <tr>
@@ -325,7 +413,10 @@ export function CompaniesPage() {
         title="Add Client Firm"
       >
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}
@@ -339,7 +430,9 @@ export function CompaniesPage() {
               const firstMsg = Object.values(errors)
                 .map((e) => e?.message)
                 .filter(Boolean)[0];
-              setErrorMsg(firstMsg ?? 'Please fix the highlighted validation errors before saving.');
+              setErrorMsg(
+                firstMsg ?? 'Please fix the highlighted validation errors before saving.',
+              );
             },
           )}
           className="grid gap-4 sm:grid-cols-2"
@@ -350,7 +443,9 @@ export function CompaniesPage() {
             </label>
             <Input id="c-name" placeholder="Nandi Marketing" {...companyForm.register('name')} />
             {companyForm.formState.errors.name && (
-              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.name.message}</p>
+              <p className="mt-1 text-xs text-google-red">
+                {companyForm.formState.errors.name.message}
+              </p>
             )}
           </div>
           <div>
@@ -359,7 +454,9 @@ export function CompaniesPage() {
             </label>
             <Input id="c-pan" placeholder="ABCDE1234F" {...companyForm.register('pan')} />
             {companyForm.formState.errors.pan && (
-              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.pan.message}</p>
+              <p className="mt-1 text-xs text-google-red">
+                {companyForm.formState.errors.pan.message}
+              </p>
             )}
           </div>
           <div>
@@ -368,16 +465,24 @@ export function CompaniesPage() {
             </label>
             <Input id="c-tan" placeholder="BLRA12345B" {...companyForm.register('tan')} />
             {companyForm.formState.errors.tan && (
-              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.tan.message}</p>
+              <p className="mt-1 text-xs text-google-red">
+                {companyForm.formState.errors.tan.message}
+              </p>
             )}
           </div>
           <div className="sm:col-span-2">
             <label htmlFor="c-addr" className="mb-1 block text-xs font-medium text-google-text">
               Registered Address
             </label>
-            <Input id="c-addr" placeholder="Main Road, Tumkur" {...companyForm.register('address')} />
+            <Input
+              id="c-addr"
+              placeholder="Main Road, Tumkur"
+              {...companyForm.register('address')}
+            />
             {companyForm.formState.errors.address && (
-              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.address.message}</p>
+              <p className="mt-1 text-xs text-google-red">
+                {companyForm.formState.errors.address.message}
+              </p>
             )}
           </div>
           <div>
@@ -386,7 +491,9 @@ export function CompaniesPage() {
             </label>
             <Input id="c-city" placeholder="Tumkur" {...companyForm.register('city')} />
             {companyForm.formState.errors.city && (
-              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.city.message}</p>
+              <p className="mt-1 text-xs text-google-red">
+                {companyForm.formState.errors.city.message}
+              </p>
             )}
           </div>
           <div>
@@ -395,7 +502,9 @@ export function CompaniesPage() {
             </label>
             <Input id="c-state" {...companyForm.register('state')} />
             {companyForm.formState.errors.state && (
-              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.state.message}</p>
+              <p className="mt-1 text-xs text-google-red">
+                {companyForm.formState.errors.state.message}
+              </p>
             )}
           </div>
           <div>
@@ -404,21 +513,25 @@ export function CompaniesPage() {
             </label>
             <Input id="c-pin" placeholder="560001" {...companyForm.register('pincode')} />
             {companyForm.formState.errors.pincode && (
-              <p className="mt-1 text-xs text-google-red">{companyForm.formState.errors.pincode.message}</p>
+              <p className="mt-1 text-xs text-google-red">
+                {companyForm.formState.errors.pincode.message}
+              </p>
             )}
           </div>
           <div>
             <label htmlFor="c-lop" className="mb-1 block text-xs font-medium text-google-text">
-              LOP / Wage Day Basis
+              Days used to calculate pay
             </label>
             <select
               id="c-lop"
               className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
               {...companyForm.register('payrollPolicy.lopBasis')}
             >
-              <option value="FIXED_26">Fixed 26 Days</option>
-              <option value="CALENDAR_DAYS">Calendar Days</option>
-              <option value="FIXED_30">Fixed 30 Days</option>
+              {Object.entries(payDayOptions).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
             </select>
           </div>
           <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
@@ -439,7 +552,10 @@ export function CompaniesPage() {
         maxWidthClass="max-w-lg"
       >
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}
@@ -483,7 +599,10 @@ export function CompaniesPage() {
         maxWidthClass="max-w-lg"
       >
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}

@@ -1,29 +1,27 @@
 import { useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  COMPONENT_TYPES,
-  createSalaryComponentSchema,
-  FORMULA_TYPES,
-} from '@payroll/shared';
+import { COMPONENT_TYPES, createSalaryComponentSchema, FORMULA_TYPES } from '@payroll/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Layers, Plus, TrendingUp } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { Button, Card, Input, StatusPill } from '../components/ui/Primitives';
+import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { ApiClientError, apiRequest } from '../lib/apiClient';
 
-export function SalaryPage() {
+export function SalaryPage({ section }) {
   const { selectedCompanyId } = useWorkspace();
+  const { user } = useAuth();
+  const canWrite = ['ADMIN', 'CONSULTANT'].includes(user.role);
   const queryClient = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState('revisions');
   const [compModalOpen, setCompModalOpen] = useState(false);
   const [structModalOpen, setStructModalOpen] = useState(false);
   const [revModalOpen, setRevModalOpen] = useState(false);
-  const [params] = useSearchParams();
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState(params.get('employee') ?? '');
+  const [params, setParams] = useSearchParams();
+  const requestedEmployeeId = params.get('employee');
   const [errorMsg, setErrorMsg] = useState(null);
 
   // Structure modal state
@@ -32,9 +30,7 @@ export function SalaryPage() {
   const [selectedStructComps, setSelectedStructComps] = useState([]);
 
   // Revision modal state
-  const [revEffectiveFrom, setRevEffectiveFrom] = useState(
-    new Date().toISOString().slice(0, 10),
-  );
+  const [revEffectiveFrom, setRevEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
   const [revReason, setRevReason] = useState('');
   const [revAmounts, setRevAmounts] = useState({});
 
@@ -47,27 +43,27 @@ export function SalaryPage() {
   const { data: structures = [] } = useQuery({
     queryKey: ['salary-structures', selectedCompanyId],
     queryFn: () => apiRequest(`/companies/${selectedCompanyId}/salary-structures`),
-    enabled: Boolean(selectedCompanyId),
+    enabled: Boolean(selectedCompanyId) && section === 'structures',
   });
 
-  const { data: employees = [] } = useQuery({
+  const employeesQuery = useQuery({
     queryKey: ['employees', selectedCompanyId],
     queryFn: () => apiRequest(`/companies/${selectedCompanyId}/employees`),
-    enabled: Boolean(selectedCompanyId),
+    enabled: Boolean(selectedCompanyId) && section === 'revisions',
   });
+  const employees = employeesQuery.data ?? [];
+  const selectedEmployee = requestedEmployeeId
+    ? employees.find((employee) => employee.id === requestedEmployeeId)
+    : employees[0];
+  const selectedEmployeeId = selectedEmployee?.id ?? '';
 
-  useEffect(() => {
-    if (employees.length > 0 && !employees.some((e) => e.id === selectedEmployeeId)) {
-      setSelectedEmployeeId(employees[0].id);
-    }
-  }, [employees, selectedEmployeeId]);
-
-  const { data: revisions = [] } = useQuery({
+  const revisionsQuery = useQuery({
     queryKey: ['employee-salaries', selectedCompanyId, selectedEmployeeId],
     queryFn: () =>
       apiRequest(`/companies/${selectedCompanyId}/employees/${selectedEmployeeId}/salaries`),
-    enabled: Boolean(selectedCompanyId && selectedEmployeeId),
+    enabled: Boolean(selectedCompanyId && selectedEmployeeId) && section === 'revisions',
   });
+  const revisions = revisionsQuery.data ?? [];
 
   const compForm = useForm({
     resolver: zodResolver(createSalaryComponentSchema),
@@ -180,53 +176,29 @@ export function SalaryPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-google-text">
-            Salary Components, Structures & Revisions
-          </h1>
-          <p className="mt-1 text-sm text-google-textMuted">
-            Configure EPF/ESI/PT wage flags, salary structures, and effective-dated pay revisions.
-          </p>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-google-border pb-3">
-        {[
-          { id: 'revisions', label: 'Employee Revisions' },
-          { id: 'components', label: 'Salary Components' },
-          { id: 'structures', label: 'Salary Structures' },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-              activeTab === tab.id
-                ? 'bg-google-blueSoft text-google-blueText'
-                : 'text-google-textMuted hover:bg-google-surfaceAlt'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab 1: Employee Revisions */}
-      {activeTab === 'revisions' && (
+      {section === 'revisions' && (
         <div className="space-y-4">
           <Card className="flex flex-wrap items-center justify-between gap-4 p-4">
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
               <label htmlFor="sal-emp-select" className="text-sm font-medium text-google-text">
                 Employee
               </label>
               <select
                 id="sal-emp-select"
                 value={selectedEmployeeId}
-                onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="min-w-[260px] rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
+                onChange={(event) => {
+                  const next = new URLSearchParams(params);
+                  next.set('employee', event.target.value);
+                  setParams(next, { replace: true });
+                }}
+                disabled={employees.length === 0}
+                className="min-w-0 max-w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
               >
+                {!selectedEmployeeId && (
+                  <option value="" disabled>
+                    Select an employee
+                  </option>
+                )}
                 {employees.map((emp) => (
                   <option key={emp.id} value={emp.id}>
                     {emp.employeeCode} — {emp.name}
@@ -234,14 +206,48 @@ export function SalaryPage() {
                 ))}
               </select>
             </div>
-            <Button onClick={openRevisionModal} disabled={!selectedEmployeeId}>
-              <TrendingUp className="h-4 w-4" aria-hidden="true" />
-              New Salary Revision
-            </Button>
+            {canWrite && (
+              <Button
+                onClick={openRevisionModal}
+                disabled={!selectedEmployee || !revisionsQuery.isSuccess}
+              >
+                <TrendingUp className="h-4 w-4" aria-hidden="true" />
+                New Salary Revision
+              </Button>
+            )}
           </Card>
 
           <div className="space-y-4">
-            {revisions.length === 0 ? (
+            {employeesQuery.isError || revisionsQuery.isError ? (
+              <Card className="p-5">
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center gap-3 text-sm text-google-red"
+                >
+                  {employeesQuery.isError
+                    ? 'Could not load employees.'
+                    : 'Could not load salary history.'}
+                  <Button
+                    variant="secondary"
+                    onClick={() =>
+                      (employeesQuery.isError ? employeesQuery : revisionsQuery).refetch()
+                    }
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </Card>
+            ) : employeesQuery.isLoading || revisionsQuery.isLoading ? (
+              <p role="status" className="text-sm text-google-textMuted">
+                Loading salary history…
+              </p>
+            ) : !selectedEmployee ? (
+              <Card className="p-8 text-center text-sm text-google-textMuted">
+                {requestedEmployeeId
+                  ? 'This employee is unavailable for the selected firm.'
+                  : 'Add an employee in the Employees section to record a salary revision.'}
+              </Card>
+            ) : revisions.length === 0 ? (
               <Card className="p-8 text-center text-sm text-google-textMuted">
                 No salary revisions recorded for this employee yet.
               </Card>
@@ -251,14 +257,18 @@ export function SalaryPage() {
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-google-border pb-3">
                     <div className="flex items-center gap-3">
                       <StatusPill tone={idx === 0 ? 'green' : 'neutral'}>
-                        {rev.effectiveTo ? `${rev.effectiveFrom} → ${rev.effectiveTo}` : `From ${rev.effectiveFrom} (Current)`}
+                        {rev.effectiveTo
+                          ? `${rev.effectiveFrom} → ${rev.effectiveTo}`
+                          : `From ${rev.effectiveFrom} (Current)`}
                       </StatusPill>
                       {rev.revisionReason && (
                         <span className="text-sm text-google-textMuted">{rev.revisionReason}</span>
                       )}
                     </div>
                     <div className="text-right">
-                      <span className="text-xs uppercase text-google-textMuted">Monthly Gross </span>
+                      <span className="text-xs uppercase text-google-textMuted">
+                        Monthly Gross{' '}
+                      </span>
                       <span className="text-lg font-semibold text-google-text">
                         ₹{rev.grossMonthly}
                       </span>
@@ -286,22 +296,28 @@ export function SalaryPage() {
         </div>
       )}
 
-      {/* Tab 2: Salary Components */}
-      {activeTab === 'components' && (
+      {section === 'components' && (
         <div className="space-y-4">
-          <div className="flex justify-end">
-            <Button
-              onClick={() => {
-                setErrorMsg(null);
-                setCompModalOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Add Component
-            </Button>
-          </div>
+          {canWrite && (
+            <div className="flex justify-end">
+              <Button
+                onClick={() => {
+                  setErrorMsg(null);
+                  setCompModalOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Add Component
+              </Button>
+            </div>
+          )}
           <Card className="overflow-hidden">
-            <div className="table-wrapper" tabIndex={0} role="region" aria-label="Salary components">
+            <div
+              className="table-wrapper"
+              tabIndex={0}
+              role="region"
+              aria-label="Salary components"
+            >
               <table className="text-left text-sm">
                 <thead className="border-b border-google-border text-xs uppercase text-google-textMuted">
                   <tr>
@@ -352,21 +368,22 @@ export function SalaryPage() {
         </div>
       )}
 
-      {/* Tab 3: Salary Structures */}
-      {activeTab === 'structures' && (
+      {section === 'structures' && (
         <div className="space-y-4">
-          <div className="flex justify-end">
-            <Button
-              onClick={() => {
-                setErrorMsg(null);
-                setSelectedStructComps(components.map((c) => c.id));
-                setStructModalOpen(true);
-              }}
-            >
-              <Layers className="h-4 w-4" aria-hidden="true" />
-              New Structure
-            </Button>
-          </div>
+          {canWrite && (
+            <div className="flex justify-end">
+              <Button
+                onClick={() => {
+                  setErrorMsg(null);
+                  setSelectedStructComps(components.map((c) => c.id));
+                  setStructModalOpen(true);
+                }}
+              >
+                <Layers className="h-4 w-4" aria-hidden="true" />
+                New Structure
+              </Button>
+            </div>
+          )}
           <div className="grid gap-4 md:grid-cols-2">
             {structures.map((s) => (
               <Card key={s.id} className="p-5">
@@ -394,7 +411,10 @@ export function SalaryPage() {
         title="Add Salary Component"
       >
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}
@@ -488,7 +508,10 @@ export function SalaryPage() {
         title="Create Salary Structure"
       >
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}
@@ -552,10 +575,13 @@ export function SalaryPage() {
       <ModalDialog
         open={revModalOpen}
         onClose={() => setRevModalOpen(false)}
-        title="Add Employee Salary Revision"
+        title={`Add salary revision for ${selectedEmployee?.name ?? 'employee'}`}
       >
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}
@@ -593,7 +619,8 @@ export function SalaryPage() {
             {components.map((c) => (
               <div key={c.id} className="flex items-center justify-between gap-4">
                 <label htmlFor={`rev-comp-${c.id}`} className="text-sm text-google-text">
-                  {c.name} <span className="font-mono text-xs text-google-textMuted">({c.code})</span>
+                  {c.name}{' '}
+                  <span className="font-mono text-xs text-google-textMuted">({c.code})</span>
                 </label>
                 <Input
                   id={`rev-comp-${c.id}`}
@@ -601,9 +628,7 @@ export function SalaryPage() {
                   inputMode="decimal"
                   className="max-w-[160px] text-right font-mono"
                   value={revAmounts[c.id] ?? '0.00'}
-                  onChange={(e) =>
-                    setRevAmounts((prev) => ({ ...prev, [c.id]: e.target.value }))
-                  }
+                  onChange={(e) => setRevAmounts((prev) => ({ ...prev, [c.id]: e.target.value }))}
                 />
               </div>
             ))}

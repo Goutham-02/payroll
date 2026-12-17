@@ -1,5 +1,10 @@
 import Decimal from 'decimal.js';
 import ExcelJS from 'exceljs';
+import {
+  computeAutomaticLopDays,
+  computeNcpDays,
+  getLopBasisDays,
+} from '../engine/payrollEngine.js';
 import { PAYSHEET_WORKBOOK_CONFIG } from './reportFormats.config.js';
 
 const MONTH_NAMES = [
@@ -55,18 +60,7 @@ const ONES = [
   'Nineteen',
 ];
 
-const TENS = [
-  '',
-  '',
-  'Twenty',
-  'Thirty',
-  'Forty',
-  'Fifty',
-  'Sixty',
-  'Seventy',
-  'Eighty',
-  'Ninety',
-];
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
 
 function twoDigitsToWords(n) {
   if (n < 20) return ONES[n];
@@ -142,13 +136,6 @@ function formatDdMmYyyyDot(isoDate) {
   return `${d}.${m}.${y}`;
 }
 
-function getDayDivisor(companyPolicy, run) {
-  const basis = companyPolicy?.lopBasis ?? 'CALENDAR_DAYS';
-  if (basis === 'FIXED_26') return 26;
-  if (basis === 'FIXED_30') return 30;
-  return Number(run?.daysInMonth ?? 30);
-}
-
 function formatExcelIdCell(raw) {
   const str = String(raw ?? '').trim();
   if (!str) return '';
@@ -186,10 +173,14 @@ export class PaysheetXlsxGenerator {
   }) {
     const resolvedConfig = statutoryConfig ?? run.statutorySnapshotJson?.config ?? {};
     const companyPolicy = run.statutorySnapshotJson?.companyPolicy ?? company.payrollPolicy ?? {};
-    const dayDivisor = getDayDivisor(companyPolicy, run);
     const daysInMonth = Number(
       run?.daysInMonth ?? new Date(Date.UTC(run.year, run.month, 0)).getUTCDate(),
     );
+    const dayDivisor = getLopBasisDays(companyPolicy.lopBasis, daysInMonth).toNumber();
+    const automaticLopFormula = (cell) =>
+      dayDivisor > daysInMonth
+        ? `IF(${cell}=${daysInMonth},0,MAX(0,${dayDivisor}-${cell}))`
+        : `MAX(0,${dayDivisor}-${cell})`;
 
     const epfEeRate = new Decimal(resolvedConfig.EPF_EE_RATE?.value ?? '0.12');
     const epfEpsRate = new Decimal(resolvedConfig.EPF_EPS_RATE?.value ?? '0.0833');
@@ -219,11 +210,9 @@ export class PaysheetXlsxGenerator {
 
     const place = (companyPolicy?.place ?? company.city ?? '').trim();
     const companyTitlePaysheet =
-      companyPolicy?.paysheetCompanyHeader ??
-      (place ? `${company.name}, ${place}` : company.name);
+      companyPolicy?.paysheetCompanyHeader ?? (place ? `${company.name}, ${place}` : company.name);
     const companyTitleStmt =
-      companyPolicy?.statementCompanyHeader ??
-      (place ? `${company.name}, ${place}` : company.name);
+      companyPolicy?.statementCompanyHeader ?? (place ? `${company.name}, ${place}` : company.name);
 
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Payroll';
@@ -409,22 +398,26 @@ export class PaysheetXlsxGenerator {
 
       const isPfApplicable = Boolean(
         trail.epf?.applicable ??
-          (emp.pfApplicable || new Decimal(line.epfWage).gt(0) || new Decimal(line.eeEpf).gt(0)),
+        (emp.pfApplicable || new Decimal(line.epfWage).gt(0) || new Decimal(line.eeEpf).gt(0)),
       );
       const pfOnActualWages = Boolean(trail.epf?.pfOnActualWages ?? emp.pfOnActualWages);
       const isEsiCovered = Boolean(
-        trail.esi?.covered ??
-          (new Decimal(line.esiWage).gt(0) || new Decimal(line.eeEsi).gt(0)),
+        trail.esi?.covered ?? (new Decimal(line.esiWage).gt(0) || new Decimal(line.eeEsi).gt(0)),
       );
 
       const eeEsiInt = toInt(line.eeEsi);
       const eeEpfInt = toInt(line.eeEpf);
-      const otherDedInt = toInt(
-        new Decimal(line.totalDeductions).minus(eeEsiInt).minus(eeEpfInt),
-      );
+      const otherDedInt = toInt(new Decimal(line.totalDeductions).minus(eeEsiInt).minus(eeEpfInt));
       const tDedInt = toInt(line.totalDeductions);
       const netPayInt = toInt(line.netPay);
-      const absentInt = Math.max(0, dayDivisor - payableDaysNum);
+      const explicitLop = trail.attendance?.lopIsExplicit;
+      const absent = explicitLop
+        ? toDecimalNumber(line.lopDays)
+        : computeAutomaticLopDays(payableDaysNum, dayDivisor, daysInMonth).toNumber();
+      const wageRatio =
+        dayDivisor > daysInMonth
+          ? `IF(E${r}=${daysInMonth},1,E${r}/${dayDivisor})`
+          : `MIN(1,E${r}/${dayDivisor})`;
 
       totalPayableDays += payableDaysNum;
       totalEarnedBasic += earnedBasic;
@@ -434,7 +427,7 @@ export class PaysheetXlsxGenerator {
       totalEeEpf += eeEpfInt;
       totalDedSum += tDedInt;
       totalNetPay += netPayInt;
-      totalAbsent += absentInt;
+      totalAbsent += absent;
 
       const row = wsPay.getRow(r);
       row.height = 30;
@@ -451,12 +444,10 @@ export class PaysheetXlsxGenerator {
         rateBasic,
         rateOther,
         { formula: `SUM(F${r}:G${r})`, result: rateTotal },
-        { formula: `ROUND(((F${r}/${dayDivisor})*E${r}),0)`, result: earnedBasic },
-        { formula: `ROUND(((G${r}/${dayDivisor})*E${r}),0)`, result: earnedOther },
+        { formula: `ROUND(F${r}*${wageRatio},0)`, result: earnedBasic },
+        { formula: `ROUND(G${r}*${wageRatio},0)`, result: earnedOther },
         { formula: `I${r}+J${r}`, result: earnedTotal },
-        isEsiCovered
-          ? { formula: `ROUNDUP((K${r}*${esiEePct}%),0)`, result: eeEsiInt }
-          : 0,
+        isEsiCovered ? { formula: `ROUNDUP((K${r}*${esiEePct}%),0)`, result: eeEsiInt } : 0,
         isPfApplicable
           ? earnedBasic > epfCeiling && !pfOnActualWages
             ? { formula: `ROUND((MIN(I${r},${epfCeiling})*${epfEePct}%),0)`, result: eeEpfInt }
@@ -488,7 +479,9 @@ export class PaysheetXlsxGenerator {
       });
 
       const qCell = row.getCell(17);
-      qCell.value = { formula: `MAX(0,${dayDivisor}-E${r})`, result: absentInt };
+      qCell.value = explicitLop
+        ? absent
+        : { formula: automaticLopFormula(`E${r}`), result: absent };
     });
 
     // Blank bordered separator row
@@ -498,7 +491,8 @@ export class PaysheetXlsxGenerator {
     for (let c = 1; c <= 16; c += 1) {
       const cell = blankRow.getCell(c);
       cell.value = null;
-      cell.font = c === 16 ? { name: 'Calibri', size: 11 } : { name: 'Calibri', size: 14, bold: true };
+      cell.font =
+        c === 16 ? { name: 'Calibri', size: 11 } : { name: 'Calibri', size: 14, bold: true };
       cell.alignment =
         c <= 3 || c === 5 ? { horizontal: 'center', vertical: 'middle' } : { vertical: 'middle' };
       if (c === 2) cell.numFmt = '0';
@@ -511,7 +505,10 @@ export class PaysheetXlsxGenerator {
     totalRow.height = 24.75;
     for (let c = 1; c <= 16; c += 1) {
       const cell = totalRow.getCell(c);
-      cell.font = c === 16 ? { name: 'Calibri', size: 12, bold: true } : { name: 'Calibri', size: 14, bold: true };
+      cell.font =
+        c === 16
+          ? { name: 'Calibri', size: 12, bold: true }
+          : { name: 'Calibri', size: 14, bold: true };
       cell.alignment =
         c === 1
           ? { horizontal: 'center' }
@@ -738,7 +735,7 @@ export class PaysheetXlsxGenerator {
       const trail = line.formulaTrailJson;
       return Boolean(
         trail?.epf?.applicable ??
-          (emp?.pfApplicable || new Decimal(line.epfWage).gt(0) || new Decimal(line.eeEpf).gt(0)),
+        (emp?.pfApplicable || new Decimal(line.epfWage).gt(0) || new Decimal(line.eeEpf).gt(0)),
       );
     });
 
@@ -766,7 +763,10 @@ export class PaysheetXlsxGenerator {
       const eeNum = toInt(line.eeEpf);
       const epsNum = toInt(line.erEps);
       const erDiffNum = toInt(line.erEpfDiff);
-      const ncpNum = daysNum <= 0 ? daysInMonth : Math.max(0, dayDivisor - daysNum);
+      const explicitLop = line.formulaTrailJson?.attendance?.lopIsExplicit;
+      const ncpNum = explicitLop
+        ? toDecimalNumber(line.ncpDays)
+        : computeNcpDays(daysNum, dayDivisor, daysInMonth).toNumber();
       const uanNum = emp.uan ? Number(String(emp.uan).trim()) : '';
 
       const pfOnActualWages = Boolean(trail.pfOnActualWages ?? emp.pfOnActualWages);
@@ -838,10 +838,12 @@ export class PaysheetXlsxGenerator {
       cH.border = cellBorder;
 
       const cI = row.getCell(9);
-      cI.value = {
-        formula: `IF(D${r}<=0,${daysInMonth},MAX(0,${dayDivisor}-D${r}))`,
-        result: ncpNum,
-      };
+      cI.value = explicitLop
+        ? ncpNum
+        : {
+            formula: `IF(D${r}<=0,${daysInMonth},${automaticLopFormula(`D${r}`)})`,
+            result: ncpNum,
+          };
       cI.font = { name: 'Calibri', size: 11, bold: true };
       cI.alignment = { vertical: 'middle' };
       cI.border = cellBorder;
@@ -916,8 +918,12 @@ export class PaysheetXlsxGenerator {
 
     const ac1Total = pfTotalEe + pfTotalErDiff;
     const ac10Total = pfTotalEps;
-    const ac2Calc = pfLines.length > 0 ? Math.max(epfAdminMin, Math.round(pfTotalEpfWage * toDecimalNumber(epfAdminRate))) : 0;
-    const ac21Calc = pfLines.length > 0 ? Math.round(pfTotalEdliWage * toDecimalNumber(epfEdliRate)) : 0;
+    const ac2Calc =
+      pfLines.length > 0
+        ? Math.max(epfAdminMin, Math.round(pfTotalEpfWage * toDecimalNumber(epfAdminRate)))
+        : 0;
+    const ac21Calc =
+      pfLines.length > 0 ? Math.round(pfTotalEdliWage * toDecimalNumber(epfEdliRate)) : 0;
     const abstractTotal = ac1Total + ac10Total + ac2Calc + ac21Calc;
 
     const ac1Row = absHeaderRow + 1;
@@ -1153,11 +1159,7 @@ export class PaysheetXlsxGenerator {
     const erEsiResult =
       esiErRoundingLevel === 'PER_EMPLOYEE'
         ? esiPerEmpErSum
-        : toInt(
-            new Decimal(esiTotalWages)
-              .mul(esiErRate)
-              .toDecimalPlaces(0, Decimal.ROUND_CEIL),
-          );
+        : toInt(new Decimal(esiTotalWages).mul(esiErRate).toDecimalPlaces(0, Decimal.ROUND_CEIL));
     const esiErFormula =
       esiLines.length === 0
         ? '0'
@@ -1193,9 +1195,27 @@ export class PaysheetXlsxGenerator {
     return {
       wb,
       ranges: {
-        paysheet: { sheet: wsPay, start: firstDataRow, count: lines.length, total: totalRowNum, width: 15 },
-        epf: { sheet: wsPf, start: pfStartRow, count: pfLines.length, total: pfTotalRowNum, width: 9 },
-        esi: { sheet: wsEsi, start: esiStartRow, count: esiLines.length, total: esiTotalRowNum, width: 6 },
+        paysheet: {
+          sheet: wsPay,
+          start: firstDataRow,
+          count: lines.length,
+          total: totalRowNum,
+          width: 15,
+        },
+        epf: {
+          sheet: wsPf,
+          start: pfStartRow,
+          count: pfLines.length,
+          total: pfTotalRowNum,
+          width: 9,
+        },
+        esi: {
+          sheet: wsEsi,
+          start: esiStartRow,
+          count: esiLines.length,
+          total: esiTotalRowNum,
+          width: 6,
+        },
       },
       headcountStart: hcStartRow,
       accountStart: ac1Row,

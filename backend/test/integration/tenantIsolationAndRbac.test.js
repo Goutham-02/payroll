@@ -195,6 +195,10 @@ function buildTestApp(store, authOptions = { singleAdminOnly: false }) {
       assertScope(auth, companyId);
       return store.employees.find((e) => e.companyId === companyId && e.uanHash === uanHash) ?? null;
     },
+    async listExistingIdentifiersScoped(auth, companyId) {
+      const employees = await this.listScoped(auth, companyId);
+      return employees.map(({ employeeCode, uanHash }) => ({ employeeCode, uanHash }));
+    },
     async createEmployee(auth, companyId, input) {
       assertScope(auth, companyId);
       const uan = input.uan ? input.uan.trim() : null;
@@ -233,6 +237,9 @@ function buildTestApp(store, authOptions = { singleAdminOnly: false }) {
       };
       store.employees.push(row);
       return row;
+    },
+    async createEmployeesBulk(auth, companyId, inputs) {
+      return Promise.all(inputs.map((input) => this.createEmployee(auth, companyId, input)));
     },
     async updateEmployee(auth, companyId, employeeId, input) {
       assertScope(auth, companyId);

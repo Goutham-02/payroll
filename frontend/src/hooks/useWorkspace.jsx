@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../lib/apiClient';
 import { useAuth } from './useAuth';
 
@@ -11,6 +11,17 @@ export function WorkspaceProvider({ children }) {
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const changeGuard = useRef(null);
+  const registerChangeGuard = useCallback((guard) => {
+    changeGuard.current = guard;
+    return () => {
+      changeGuard.current = null;
+    };
+  }, []);
+  const requestWorkspaceChange = (change) => {
+    if (changeGuard.current) changeGuard.current(change);
+    else change();
+  };
 
   const { data: companies = [], isLoading: isLoadingCompanies } = useQuery({
     queryKey: ['companies'],
@@ -35,6 +46,8 @@ export function WorkspaceProvider({ children }) {
         selectedYear,
         setSelectedYear,
         isLoadingCompanies,
+        registerChangeGuard,
+        requestWorkspaceChange,
       }}
     >
       {children}

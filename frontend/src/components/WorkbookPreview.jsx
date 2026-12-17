@@ -76,69 +76,68 @@ export function WorkbookPreview({ tab, sheet }) {
   }
   return (
     <>
-      <div
-        className="table-wrapper workbook-table max-h-[58dvh]"
-        tabIndex={0}
-        role="region"
-        aria-label={`${label} calculations`}
-      >
-        <table className="w-full text-sm">
-          <caption className="visually-hidden">{label} calculations and totals in rupees</caption>
-          <thead className="sticky top-0 z-10 bg-google-surfaceAlt text-xs text-google-textMuted">
-            <tr>
-              {groups.map(([title, ...children]) => (
-                <th
-                  key={title}
-                  colSpan={children.length || 1}
-                  rowSpan={children.length ? 1 : 2}
-                  scope={children.length ? 'colgroup' : 'col'}
-                  className="whitespace-nowrap border-r border-google-border px-3 py-2 text-center font-medium"
-                >
-                  {title}
-                </th>
-              ))}
-            </tr>
-            <tr>
-              {groups.flatMap(([title, ...children]) =>
-                children.map((child) => (
-                  <th
-                    key={title + child}
-                    scope="col"
-                    className="whitespace-nowrap border-t border-google-border px-3 py-2 text-right font-medium"
-                  >
-                    {child}
-                  </th>
-                )),
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {sheet.rows.length ? (
-              sheet.rows.map((row, idx) => renderRow(row, idx, sheet.formulas?.[idx]))
-            ) : (
+      {sheet.rows.length === 0 ? (
+        <p className="p-5 text-sm text-google-textMuted">
+          {tab === 'paysheet'
+            ? 'No employees on this paysheet.'
+            : `No employees covered by ${label} this period.`}
+        </p>
+      ) : (
+        <div
+          className="table-wrapper workbook-table max-h-[58dvh]"
+          tabIndex={0}
+          role="region"
+          aria-label={`${label} calculations`}
+        >
+          <table className="w-full text-sm">
+            <caption className="visually-hidden">{label} calculations and totals in rupees</caption>
+            <thead className="sticky top-0 z-10 bg-google-surfaceAlt text-xs text-google-textMuted">
               <tr>
-                <td
-                  colSpan={sheet.total.length}
-                  className="px-4 py-8 text-center text-google-textMuted"
-                >
-                  No employees covered by {label} this month.
-                </td>
+                {groups.map(([title, ...children]) => (
+                  <th
+                    key={title}
+                    colSpan={children.length || 1}
+                    rowSpan={children.length ? 1 : 2}
+                    scope={children.length ? 'colgroup' : 'col'}
+                    className="whitespace-nowrap border-r border-google-border px-3 py-2 text-center font-medium"
+                  >
+                    {title}
+                  </th>
+                ))}
               </tr>
-            )}
-          </tbody>
-          <tfoot className="bg-google-blueSoft font-semibold text-google-blueText">
-            {renderRow(sheet.total, 'total', sheet.totalFormulas)}
-          </tfoot>
-        </table>
-      </div>
+              <tr>
+                {groups.flatMap(([title, ...children]) =>
+                  children.map((child) => (
+                    <th
+                      key={title + child}
+                      scope="col"
+                      className="whitespace-nowrap border-t border-google-border px-3 py-2 text-right font-medium"
+                    >
+                      {child}
+                    </th>
+                  )),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {sheet.rows.map((row, index) => renderRow(row, index, sheet.formulas?.[index]))}
+            </tbody>
+            <tfoot className="bg-google-blueSoft font-semibold text-google-blueText">
+              {renderRow(sheet.total, 'total', sheet.totalFormulas)}
+            </tfoot>
+          </table>
+        </div>
+      )}
       {hovered && (
         <div
           role="tooltip"
           style={{
-            left: Math.min(Math.max(12, hovered.rect.left + hovered.rect.width / 2), window.innerWidth - 16),
+            left: Math.min(
+              Math.max(12, hovered.rect.left + hovered.rect.width / 2),
+              window.innerWidth - 16,
+            ),
             top: hovered.rect.top > 96 ? hovered.rect.top - 8 : hovered.rect.bottom + 8,
-            transform:
-              hovered.rect.top > 96 ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
+            transform: hovered.rect.top > 96 ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
           }}
           className="pointer-events-none fixed z-50 max-w-xs rounded-xl border border-google-border bg-google-surface px-3 py-2 text-left text-xs shadow-lg"
         >

@@ -1,10 +1,19 @@
 import { forwardRef } from 'react';
+import { Link } from 'react-router-dom';
 import { cn } from '../../lib/apiClient';
+
+const actionClass =
+  'inline-flex min-h-[38px] items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors';
+const primaryClass =
+  'bg-google-blue text-google-onBlue hover:bg-google-blueHover shadow-sm disabled:opacity-50';
+
+export function ActionLink({ className, ...props }) {
+  return <Link className={cn(actionClass, primaryClass, className)} {...props} />;
+}
 
 export function Button({ variant = 'primary', className, children, ...props }) {
   const styles = {
-    primary:
-      'bg-google-blue text-google-onBlue hover:bg-google-blueHover shadow-sm disabled:opacity-50',
+    primary: primaryClass,
     secondary:
       'bg-google-surface text-google-text border border-google-border hover:bg-google-surfaceAlt disabled:opacity-50',
     ghost: 'bg-transparent text-google-textMuted hover:bg-google-surfaceAlt',
@@ -12,14 +21,7 @@ export function Button({ variant = 'primary', className, children, ...props }) {
   };
 
   return (
-    <button
-      className={cn(
-        'inline-flex min-h-[38px] items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors',
-        styles[variant],
-        className,
-      )}
-      {...props}
-    >
+    <button className={cn(actionClass, styles[variant], className)} {...props}>
       {children}
     </button>
   );

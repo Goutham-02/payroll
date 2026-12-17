@@ -27,7 +27,10 @@ export class VerificationService {
       return { run: null, issues: [] };
     }
     let issues = await this.verificationRepo.listForRun(auth, companyId, run.id);
-    if (issues.length === 0 && run.status !== 'DRAFT') {
+    const needsChecks =
+      issues.length === 0 ||
+      issues.some((issue) => new Date(issue.createdAt) < new Date(run.calculatedAt));
+    if (needsChecks && run.status !== 'DRAFT') {
       issues = await this.runVerification(auth, companyId, month, year, { recordAudit: false });
     }
     return { run, issues };

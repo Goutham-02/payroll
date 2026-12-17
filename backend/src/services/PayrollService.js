@@ -1,7 +1,12 @@
 import { ERROR_CODES } from '@payroll/shared';
 import Decimal from 'decimal.js';
 import { getEsiContributionPeriod } from '../engine/esiPeriod.js';
-import { calculateEmployeePayroll, computeNcpDays, getLopBasisDays } from '../engine/payrollEngine.js';
+import {
+  calculateEmployeePayroll,
+  computeAutomaticLopDays,
+  computeNcpDays,
+  getLopBasisDays,
+} from '../engine/payrollEngine.js';
 import { applyStatutoryRounding as applyDecimalStatutoryRounding } from '../engine/rounding.js';
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../models/errors.js';
 import { AdjustmentRepository } from '../repositories/AdjustmentRepository.js';
@@ -10,7 +15,7 @@ import { CompanyRepository } from '../repositories/CompanyRepository.js';
 import { EmployeeRepository } from '../repositories/EmployeeRepository.js';
 import { PayrollRepository } from '../repositories/PayrollRepository.js';
 import { ReportRepository } from '../repositories/ReportRepository.js';
-import { getDaysInMonth, normalizeLegacyAttendance } from './AttendanceService.js';
+import { getDaysInMonth, resolveAttendanceDays } from './AttendanceService.js';
 import { AuditService } from './AuditService.js';
 import { StatutoryService } from './StatutoryService.js';
 
@@ -98,21 +103,28 @@ export class PayrollService {
     const isRecalculate = run.status !== 'DRAFT';
     const periodInfo = getEsiContributionPeriod(month, year);
 
-    const [branches, employees, salariesMap, attendanceRows, adjustments, statutoryConfig, esiRecords] =
-      await Promise.all([
-        this.companyRepo.listBranches(auth, companyId),
-        this.employeeRepo.listScoped(auth, companyId),
-        this.payrollRepo.listActiveSalariesAsOf(auth, companyId, monthEndIso),
-        this.attendanceRepo.listEntriesForRun(auth, companyId, run.id),
-        this.adjustmentRepo.listForRun(auth, companyId, run.id),
-        this.statutoryService.getEffectiveConfig(auth, companyId, monthEndIso),
-        this.payrollRepo.listEsiPeriods(
-          auth,
-          companyId,
-          periodInfo.periodType,
-          periodInfo.periodYear,
-        ),
-      ]);
+    const [
+      branches,
+      employees,
+      salariesMap,
+      attendanceRows,
+      adjustments,
+      statutoryConfig,
+      esiRecords,
+    ] = await Promise.all([
+      this.companyRepo.listBranches(auth, companyId),
+      this.employeeRepo.listScoped(auth, companyId),
+      this.payrollRepo.listActiveSalariesAsOf(auth, companyId, monthEndIso),
+      this.attendanceRepo.listEntriesForRun(auth, companyId, run.id),
+      this.adjustmentRepo.listForRun(auth, companyId, run.id),
+      this.statutoryService.getEffectiveConfig(auth, companyId, monthEndIso),
+      this.payrollRepo.listEsiPeriods(
+        auth,
+        companyId,
+        periodInfo.periodType,
+        periodInfo.periodYear,
+      ),
+    ]);
 
     const branchStateById = new Map(branches.map((b) => [b.id, b.state]));
     const attendanceByEmp = new Map(attendanceRows.map((a) => [a.employeeId, a]));
@@ -151,6 +163,7 @@ export class PayrollService {
     let totalEdli = new Decimal(0);
     let totalPerEmpErEsi = new Decimal(0);
 
+    const basisDays = getLopBasisDays(company.payrollPolicy?.lopBasis, daysInMonth);
     for (const emp of employees) {
       if (emp.doj > monthEndIso) continue;
       if (emp.status === 'EXITED' && emp.doe && emp.doe < monthStartIso) continue;
@@ -160,9 +173,8 @@ export class PayrollService {
       if (!salary) continue;
 
       let attendance = attendanceByEmp.get(emp.id);
-      const basisDays = getLopBasisDays(company.payrollPolicy?.lopBasis, daysInMonth);
       if (attendance) {
-        attendance = normalizeLegacyAttendance(attendance, daysInMonth, basisDays);
+        attendance = resolveAttendanceDays(attendance, daysInMonth, basisDays);
       }
       if (!attendance) {
         // Default attendance bounded by mid-month joining/exit dates
@@ -172,12 +184,12 @@ export class PayrollService {
             ? Number(emp.doe.slice(8, 10))
             : daysInMonth;
         const payable = Math.max(0, effEnd - effStart + 1);
-        const lop = Math.max(0, basisDays.toNumber() - payable);
+        const lop = computeAutomaticLopDays(payable, basisDays, daysInMonth);
         const ncp = computeNcpDays(payable, basisDays, daysInMonth).toNumber();
         attendance = {
           daysInMonth: String(daysInMonth),
           payableDays: String(payable),
-          lopDays: String(lop),
+          lopDays: lop.toFixed(2),
           ncpDays: String(ncp),
           otHours: '0.00',
         };
@@ -210,7 +222,9 @@ export class PayrollService {
             esiRecord?.isEligibleAtStart ?? result.esiPeriodUpdate.isEligibleAtStart,
           initialEsiWage: esiRecord?.initialEsiWage ?? result.esiPeriodUpdate.initialEsiWage,
           crossedCeilingInMonth:
-            result.esiPeriodUpdate.crossedCeilingInMonth ?? esiRecord?.crossedCeilingInMonth ?? null,
+            result.esiPeriodUpdate.crossedCeilingInMonth ??
+            esiRecord?.crossedCeilingInMonth ??
+            null,
         });
       }
 
@@ -237,9 +251,10 @@ export class PayrollService {
     const esiRounding = statutoryConfig.ESI_ROUNDING?.value ?? 'ROUND_UP';
     const esiErRoundingLevel = company.payrollPolicy?.esiErRoundingLevel ?? 'TOTAL';
 
-    const rawAdminAccount2 = computedLines.length > 0
-      ? applyDecimalStatutoryRounding(totalEpfBaseWage.mul(epfAdminRate), epfRounding)
-      : new Decimal(0);
+    const rawAdminAccount2 =
+      computedLines.length > 0
+        ? applyDecimalStatutoryRounding(totalEpfBaseWage.mul(epfAdminRate), epfRounding)
+        : new Decimal(0);
     const adminChargesAccount2 =
       computedLines.length > 0 ? Decimal.max(epfAdminMin, rawAdminAccount2) : new Decimal(0);
     const edliAccount21 =

@@ -25,7 +25,7 @@ export const ADJUSTMENT_TYPES = [
 
 export const ROUNDING_MODES = ['ROUND_HALF_UP', 'ROUND_UP', 'TRUNCATE'];
 
-export const LOP_BASES = ['CALENDAR_DAYS', 'FIXED_26', 'FIXED_30'];
+export const LOP_BASES = ['CALENDAR_DAYS', 'FIXED_26', 'FIXED_30', 'FIXED_31'];
 
 export const WEEKLY_OFF_POLICIES = ['PAID', 'UNPAID', 'ALTERNATE_SATURDAY'];
 

@@ -109,6 +109,7 @@ export const attendanceEntries = pgTable(
     weeklyOffDays: numeric('weekly_off_days', { precision: 6, scale: 2 }).notNull().default('0.00'),
     holidayDays: numeric('holiday_days', { precision: 6, scale: 2 }).notNull().default('0.00'),
     lopDays: numeric('lop_days', { precision: 6, scale: 2 }).notNull().default('0.00'),
+    lopIsExplicit: boolean('lop_is_explicit'),
     otHours: numeric('ot_hours', { precision: 8, scale: 2 }).notNull().default('0.00'),
     ncpDays: numeric('ncp_days', { precision: 6, scale: 2 }).notNull().default('0.00'),
     payableDays: numeric('payable_days', { precision: 6, scale: 2 }).notNull().default('0.00'),

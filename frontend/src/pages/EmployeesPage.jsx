@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { createEmployeeSchema, exitEmployeeSchema, updateEmployeeSchema } from '@payroll/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,6 +16,7 @@ import { Button, Card, Input, StatusPill } from '../components/ui/Primitives';
 import { useAuth } from '../hooks/useAuth';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { ApiClientError, apiRequest } from '../lib/apiClient';
+import { masterRollPath } from '../lib/navigation';
 
 const columnHelper = createColumnHelper();
 
@@ -183,9 +184,22 @@ export function EmployeesPage() {
       columnHelper.display({
         id: 'actions',
         header: 'Actions',
-        cell: ({ row }) =>
-          canWrite ? (
-            <div className="flex items-center gap-1.5">
+        cell: ({ row }) => (
+          <div className="flex items-center gap-1.5">
+            <Link
+              to={{
+                pathname: `${masterRollPath}/salary-revisions`,
+                search: new URLSearchParams({
+                  ...Object.fromEntries(params),
+                  employee: row.original.id,
+                }).toString(),
+              }}
+              aria-label={`Salary history for ${row.original.name}`}
+              className="rounded-full px-2.5 py-1 text-xs font-medium text-google-blueText hover:bg-google-blueSoft"
+            >
+              Salary history
+            </Link>
+            {canWrite && (
               <button
                 type="button"
                 onClick={() => {
@@ -214,28 +228,29 @@ export function EmployeesPage() {
                 <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                 Edit
               </button>
-              {row.original.status === 'ACTIVE' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg(null);
-                    setExitTarget(row.original);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-google-red hover:bg-google-redSoft"
-                >
-                  <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
-                  Exit
-                </button>
-              )}
-            </div>
-          ) : null,
+            )}
+            {canWrite && row.original.status === 'ACTIVE' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setExitTarget(row.original);
+                }}
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-google-red hover:bg-google-redSoft"
+              >
+                <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
+                Exit
+              </button>
+            )}
+          </div>
+        ),
       }),
     ],
-    [canWrite, branches, editForm],
+    [canWrite, branches, editForm, params],
   );
 
   const visibleEmployees = useMemo(
-    () => employeeId ? employees.filter((employee) => employee.id === employeeId) : employees,
+    () => (employeeId ? employees.filter((employee) => employee.id === employeeId) : employees),
     [employees, employeeId],
   );
   const table = useReactTable({
@@ -246,41 +261,33 @@ export function EmployeesPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-google-text">Employees</h1>
-          <p className="mt-1 text-sm text-google-textMuted">
-            Master directory with encrypted UAN/bank identifiers, bulk import, and exit processing.
-          </p>
+      {canWrite && (
+        <div className="flex flex-wrap justify-end gap-2.5">
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setErrorMsg(null);
+              setImportResult(null);
+              setImportOpen(true);
+            }}
+          >
+            <Upload className="h-4 w-4" aria-hidden="true" />
+            Import Employees
+          </Button>
+          <Button
+            onClick={() => {
+              setErrorMsg(null);
+              if (branches[0]) {
+                empForm.setValue('branchId', branches[0].id);
+              }
+              setAddOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add Employee
+          </Button>
         </div>
-        {canWrite && (
-          <div className="flex flex-wrap gap-2.5">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setErrorMsg(null);
-                setImportResult(null);
-                setImportOpen(true);
-              }}
-            >
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              Bulk Import
-            </Button>
-            <Button
-              onClick={() => {
-                setErrorMsg(null);
-                if (branches[0]) {
-                  empForm.setValue('branchId', branches[0].id);
-                }
-                setAddOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Add Employee
-            </Button>
-          </div>
-        )}
-      </div>
+      )}
 
       <Card className="p-4">
         <search className="flex flex-wrap items-center gap-3">
@@ -347,13 +354,19 @@ export function EmployeesPage() {
             <tbody className="divide-y divide-google-border bg-google-surface">
               {isLoading ? (
                 <tr>
-                  <td colSpan={columns.length} className="px-4 py-8 text-center text-google-textMuted">
+                  <td
+                    colSpan={columns.length}
+                    className="px-4 py-8 text-center text-google-textMuted"
+                  >
                     Loading employees...
                   </td>
                 </tr>
               ) : visibleEmployees.length === 0 ? (
                 <tr>
-                  <td colSpan={columns.length} className="px-4 py-8 text-center text-google-textMuted">
+                  <td
+                    colSpan={columns.length}
+                    className="px-4 py-8 text-center text-google-textMuted"
+                  >
                     No employees found matching your criteria.
                   </td>
                 </tr>
@@ -375,7 +388,10 @@ export function EmployeesPage() {
 
       <ModalDialog open={addOpen} onClose={() => setAddOpen(false)} title="Add Employee">
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}
@@ -486,7 +502,10 @@ export function EmployeesPage() {
         title={`Edit Employee: ${editTarget?.name ?? ''}`}
       >
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}
@@ -674,7 +693,10 @@ export function EmployeesPage() {
         maxWidthClass="max-w-md"
       >
         {errorMsg && (
-          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+          <div
+            role="alert"
+            className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red"
+          >
             {errorMsg}
           </div>
         )}
@@ -694,7 +716,11 @@ export function EmployeesPage() {
             <label htmlFor="exit-reason" className="mb-1 block text-xs font-medium">
               Exit Reason
             </label>
-            <Input id="exit-reason" placeholder="Resignation" {...exitForm.register('exitReason')} />
+            <Input
+              id="exit-reason"
+              placeholder="Resignation"
+              {...exitForm.register('exitReason')}
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setExitTarget(null)}>

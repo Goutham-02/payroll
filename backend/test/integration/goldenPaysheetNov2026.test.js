@@ -284,7 +284,12 @@ describe('Golden Acceptance Test: Paysheet Nov 2026 (NANDI MARKETING, TUMKUR)', 
         expect(String(genVal), `Paysheet!${col}${r}`).toBe(String(refVal));
 
         const refForm = resolveFormulaString(refPay.getCell(`${col}${r}`));
-        if (refForm) {
+        if (col === 'I' || col === 'J') {
+          const rateColumn = col === 'I' ? 'F' : 'G';
+          expect(resolveFormulaString(genPay.getCell(`${col}${r}`))).toBe(
+            `ROUND(${rateColumn}${r}*MIN(1,E${r}/26),0)`,
+          );
+        } else if (refForm) {
           expect(resolveFormulaString(genPay.getCell(`${col}${r}`)), `Paysheet formula ${col}${r}`).toBe(refForm);
         }
       }

@@ -1,169 +1,143 @@
 import { useQuery } from '@tanstack/react-query';
+import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { ActionLink, Button, Card, StatusPill } from '../components/ui/Primitives';
+import { useAuth } from '../hooks/useAuth';
 import { usePeriodReports } from '../hooks/usePeriodReports';
-import { ArrowRight, Check, Minus } from 'lucide-react';
-import { Card } from '../components/ui/Primitives';
 import { useWorkspace } from '../hooks/useWorkspace';
 import { apiRequest } from '../lib/apiClient';
-
-const MONTH_NAMES = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
+import { formatPayrollPeriod, getPayrollStep } from '../lib/payrollWorkflow';
 
 export function DashboardPage() {
   const { selectedMonth, selectedYear, selectedCompanyId, companies, setSelectedCompanyId } =
     useWorkspace();
+  const { user } = useAuth();
+  const canProcess = ['ADMIN', 'CONSULTANT'].includes(user.role);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['payroll-pending', selectedMonth, selectedYear],
     queryFn: () =>
       apiRequest(`/companies/payroll-pending?month=${selectedMonth}&year=${selectedYear}`),
   });
 
   const period = usePeriodReports();
-  const run = period.data?.run;
   const company = companies.find((item) => item.id === selectedCompanyId);
-  const next = !run
-    ? '/attendance'
-    : run.status === 'LOCKED'
-      ? '/reports'
-      : run.status === 'CALCULATED'
-        ? '/verification'
-        : '/payroll';
-  const nextLabel = {
-    '/attendance': 'Prepare attendance',
-    '/reports': 'Review reports',
-    '/verification': 'Review verification checks',
-    '/payroll': run?.status === 'DRAFT' ? 'Calculate payroll' : 'Review payroll run',
-  }[next];
+  const next = getPayrollStep(period.data?.run?.status, canProcess);
   const firms = data?.firms ?? [];
-  const runCount = firms.filter((firm) => firm.hasRun).length;
-  const monthLabel = `${MONTH_NAMES[selectedMonth - 1] ?? ''} ${selectedYear}`;
+  const monthLabel = formatPayrollPeriod(selectedMonth, selectedYear);
 
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Overview</h1>
-      <Card className="flex flex-wrap items-center justify-between gap-4 p-6">
-        <div>
-          <h2 className="text-lg font-semibold">{company?.name || 'Select a client firm'}</h2>
-          <p className="mt-1 text-sm text-google-textMuted">
-            {monthLabel}
-            {company && period.isSuccess && ` · ${nextLabel}`}
-          </p>
-        </div>
-        {company && period.isSuccess && (
-          <Link
-            to={next}
-            className="inline-flex items-center gap-2 rounded-full bg-google-blue px-4 py-2 text-sm font-medium text-google-onBlue"
-          >
-            Continue payroll <ArrowRight size={16} />
-          </Link>
-        )}
-        {period.isError && (
-          <p role="alert" className="text-sm text-google-red">
-            {period.error.message}
-          </p>
-        )}
-      </Card>
-      <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-google-border px-4 py-4 sm:px-6">
-          <h2 className="text-base font-medium text-google-text">
-            Firm payroll status · {monthLabel}
-          </h2>
-          {data && !error && (
-            <span className="text-sm text-google-textMuted">
-              {runCount} of {firms.length} firms run
-            </span>
+      {company && (
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+          <div className="min-w-0">
+            <h2 className="break-words text-lg font-semibold">{company.name}</h2>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-google-textMuted">
+              <span>{monthLabel}</span>
+              {period.isPending && <span role="status">Loading payroll status…</span>}
+              {period.isSuccess && <StatusPill tone={next.tone}>{next.status}</StatusPill>}
+            </div>
+          </div>
+          {period.isSuccess && (
+            <ActionLink to={next.to}>
+              {next.action} <ArrowRight size={16} aria-hidden="true" />
+            </ActionLink>
           )}
-        </div>
+          {period.isError && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <p role="alert" className="text-google-red">
+                Couldn’t load this firm’s payroll status.
+              </p>
+              <Button variant="secondary" onClick={() => period.refetch()}>
+                Retry
+              </Button>
+            </div>
+          )}
+        </Card>
+      )}
 
-        <div
-          className="table-wrapper"
-          tabIndex={0}
-          role="region"
-          aria-labelledby="firm-payroll-caption"
+      <Card className="overflow-hidden">
+        <h2
+          id="firm-payroll-heading"
+          className="border-b border-google-border px-4 py-4 text-base font-medium sm:px-6"
         >
-          <table className="text-left text-sm">
-            <caption id="firm-payroll-caption" className="visually-hidden">
-              Payroll status for all accessible firms for {monthLabel}
-            </caption>
-            <thead className="border-b border-google-border text-xs font-medium uppercase tracking-wider text-google-textMuted">
-              <tr>
-                <th scope="col" className="px-6 py-3">
-                  Firm
-                </th>
-                <th scope="col" className="px-6 py-3">
-                  Payroll
-                </th>
-                <th scope="col" className="px-6 py-3">
-                  State
-                </th>
-                <th scope="col" className="px-6 py-3">
-                  PAN
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-google-border bg-google-surface">
-              {isLoading ? (
+          Firm payroll status · {monthLabel}
+        </h2>
+        {isLoading ? (
+          <p role="status" className="p-6 text-sm text-google-textMuted">
+            Loading firms…
+          </p>
+        ) : error ? (
+          <div className="flex flex-wrap items-center gap-3 p-6 text-sm">
+            <p role="alert" className="text-google-red">
+              Couldn’t load firm payroll statuses.
+            </p>
+            <Button variant="secondary" onClick={() => refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : firms.length === 0 ? (
+          <p className="p-6 text-sm text-google-textMuted">
+            No firms are available for your account.
+          </p>
+        ) : (
+          <div
+            className="table-wrapper"
+            role="region"
+            aria-labelledby="firm-payroll-heading"
+            tabIndex={0}
+          >
+            <table className="text-left text-sm">
+              <thead className="text-xs text-google-textMuted">
                 <tr>
-                  <td colSpan={4} className="px-6 py-8 text-center text-google-textMuted">
-                    Loading firms…
-                  </td>
+                  <th scope="col" className="px-3 py-3 sm:px-6">
+                    Firm
+                  </th>
+                  <th scope="col" className="px-3 py-3 sm:px-6">
+                    Payroll status
+                  </th>
+                  <th scope="col" className="px-3 py-3 sm:px-6">
+                    Next action
+                  </th>
                 </tr>
-              ) : error ? (
-                <tr>
-                  <td colSpan={4} className="px-6 py-8 text-center text-google-red" role="alert">
-                    Couldn’t load payroll status for {monthLabel}. {error.message}
-                  </td>
-                </tr>
-              ) : firms.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-6 py-8 text-center text-google-textMuted">
-                    No firms are available for your account.
-                  </td>
-                </tr>
-              ) : (
-                firms.map((c) => (
-                  <tr key={c.id} className="hover:bg-google-canvas">
-                    <td className="px-6 py-3.5 font-medium text-google-text">
-                      <Link
-                        to={c.hasRun ? '/reports' : '/attendance'}
-                        className="text-google-blueText hover:underline"
-                        onClick={() => setSelectedCompanyId(c.id)}
-                      >
-                        {c.name}
-                      </Link>
-                    </td>
-                    <td className="px-6 py-3.5">
-                      {c.hasRun ? (
-                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-google-green">
-                          <Check size={17} strokeWidth={2.5} aria-hidden="true" /> Payroll run
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-google-textMuted">
-                          <Minus size={16} aria-hidden="true" /> Not run
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-6 py-3.5 text-google-textMuted">{c.state}</td>
-                    <td className="px-6 py-3.5 font-mono text-xs text-google-textMuted">{c.pan}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-google-border">
+                {firms.map((firm) => {
+                  const step =
+                    firm.runStatus === undefined && firm.hasRun
+                      ? {
+                          status: 'Calculated or later',
+                          tone: 'neutral',
+                          action: 'View payroll run',
+                          to: '/payroll',
+                        }
+                      : getPayrollStep(firm.runStatus, canProcess);
+                  return (
+                    <tr key={firm.id}>
+                      <th scope="row" className="break-words px-3 py-3 font-medium sm:px-6">
+                        {firm.name}
+                      </th>
+                      <td className="px-3 py-3 sm:px-6">
+                        <StatusPill tone={step.tone}>{step.status}</StatusPill>
+                      </td>
+                      <td className="px-3 py-2 sm:px-6">
+                        <Link
+                          to={step.to}
+                          onClick={() => setSelectedCompanyId(firm.id)}
+                          aria-label={`${step.action} for ${firm.name}`}
+                          className="flow-link"
+                        >
+                          {step.action}
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );

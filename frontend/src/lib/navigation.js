@@ -1,13 +1,14 @@
-import { Building2, History, IndianRupee, Scale, ShieldCheck, UserCog, Users } from 'lucide-react';
+import { Building2, History, Scale, ShieldCheck, UserCog, Users } from 'lucide-react';
+
+export const masterRollPath = '/master-roll';
 
 export const settingsGroups = [
   {
     label: 'Company setup',
     items: [
       { to: '/companies', label: 'Client firms', icon: Building2 },
-      { to: '/employees', label: 'Employees', icon: Users },
-      { to: '/salary', label: 'Salary & revisions', icon: IndianRupee },
-      { to: '/statutory', label: 'Statutory & PT', icon: Scale },
+      { to: masterRollPath, label: 'Master Roll', icon: Users },
+      { to: '/statutory', label: 'Payroll taxes & contributions', icon: Scale },
     ],
   },
   {

@@ -83,7 +83,15 @@ export class CompanyRepository extends ScopedRepository {
     if (input.city !== undefined) payload.city = input.city;
     if (input.state !== undefined) payload.state = input.state;
     if (input.pincode !== undefined) payload.pincode = input.pincode;
-    if (input.payrollPolicy !== undefined) payload.payrollPolicy = input.payrollPolicy;
+    if (input.payrollPolicy) {
+      const { roundingDefaults, ...policy } = input.payrollPolicy;
+      const merged = sql`${companies.payrollPolicy} || ${JSON.stringify(policy)}::jsonb`;
+      payload.payrollPolicy = roundingDefaults
+        ? sql`(${merged}) || jsonb_build_object('roundingDefaults',
+            COALESCE(${companies.payrollPolicy}->'roundingDefaults', '{}'::jsonb)
+            || ${JSON.stringify(roundingDefaults)}::jsonb)`
+        : merged;
+    }
     if (input.isActive !== undefined) payload.isActive = input.isActive;
 
     const rows = await this.db
@@ -222,6 +230,7 @@ export class CompanyRepository extends ScopedRepository {
         state: companies.state,
         pan: companies.pan,
         isActive: companies.isActive,
+        runStatus: payrollRuns.status,
         hasRun: sql`coalesce(${payrollRuns.status} <> 'DRAFT', false)`,
       })
       .from(companies)

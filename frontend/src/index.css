@@ -100,6 +100,19 @@ html[data-theme='dark'] {
   background-color: var(--g-surface-alt);
 }
 
+.attendance-grid .attendance-employee {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-width: 8rem;
+  max-width: 10rem;
+  border-inline-end: 1px solid var(--g-border);
+}
+
+.attendance-grid thead .attendance-employee {
+  z-index: 2;
+}
+
 @layer components {
   .flow-link {
     @apply inline-flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-google-blueText hover:bg-google-blueSoft;

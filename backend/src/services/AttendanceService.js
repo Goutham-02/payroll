@@ -2,7 +2,11 @@ import { ERROR_CODES } from '@payroll/shared';
 import Decimal from 'decimal.js';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { computeNcpDays, getLopBasisDays } from '../engine/payrollEngine.js';
+import {
+  computeAutomaticLopDays,
+  computeNcpDays,
+  getLopBasisDays,
+} from '../engine/payrollEngine.js';
 import { AppError, NotFoundError, ValidationError } from '../models/errors.js';
 import { AttendanceRepository } from '../repositories/AttendanceRepository.js';
 import { CompanyRepository } from '../repositories/CompanyRepository.js';
@@ -17,7 +21,12 @@ export function getDaysInMonth(month, year) {
  * Pure attendance day-calculation helper using Decimal.js.
  * Enforces non-negative bounds and caps against daysInMonth.
  */
-export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PAID', basisDays = daysInMonth) {
+export function computeAttendanceMetrics(
+  raw,
+  daysInMonth,
+  weeklyOffPolicy = 'PAID',
+  basisDays = daysInMonth,
+) {
   const maxDays = new Decimal(daysInMonth);
   const present = new Decimal(raw.presentDays ?? 0);
   const paidLeave = new Decimal(raw.paidLeaveDays ?? 0);
@@ -46,7 +55,8 @@ export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PA
   const payable = present.plus(paidLeave).plus(paidWeeklyOff).plus(holiday);
   let lop;
   let ncp;
-  if (raw.lopDays !== undefined && raw.lopDays !== null && raw.lopDays !== '') {
+  const lopIsExplicit = raw.lopDays !== undefined && raw.lopDays !== null && raw.lopDays !== '';
+  if (lopIsExplicit) {
     lop = new Decimal(raw.lopDays);
     if (lop.isNegative()) {
       return { error: 'LOP days cannot be negative' };
@@ -58,7 +68,7 @@ export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PA
     }
     ncp = payable.lte(0) ? maxDays : lop;
   } else {
-    lop = Decimal.max(new Decimal(0), new Decimal(basisDays).minus(payable));
+    lop = computeAutomaticLopDays(payable, basisDays, daysInMonth);
     ncp = computeNcpDays(payable, basisDays, daysInMonth);
   }
 
@@ -69,19 +79,23 @@ export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PA
     weeklyOffDays: weeklyOff.toFixed(2),
     holidayDays: holiday.toFixed(2),
     lopDays: lop.toFixed(2),
+    lopIsExplicit,
     otHours: otHours.toFixed(2),
     ncpDays: ncp.toFixed(2),
     payableDays: payable.toFixed(2),
   };
 }
 
-export function normalizeLegacyAttendance(entry, daysInMonth, basisDays) {
-  if (entry.source !== 'MANUAL') return entry;
-  const oldAutoLop = Decimal.max(0, new Decimal(daysInMonth).minus(entry.payableDays));
-  if (!new Decimal(entry.lopDays).eq(oldAutoLop) || !new Decimal(entry.ncpDays).eq(oldAutoLop)) {
-    return entry;
+export function resolveAttendanceDays(entry, daysInMonth, basisDays) {
+  if (entry.lopIsExplicit === true) return entry;
+  if (entry.lopIsExplicit == null) {
+    if (entry.source !== 'MANUAL') return entry;
+    const oldAutoLop = Decimal.max(0, new Decimal(daysInMonth).minus(entry.payableDays));
+    if (!new Decimal(entry.lopDays).eq(oldAutoLop) || !new Decimal(entry.ncpDays).eq(oldAutoLop)) {
+      return entry;
+    }
   }
-  const lop = Decimal.max(0, new Decimal(basisDays).minus(entry.payableDays)).toFixed(2);
+  const lop = computeAutomaticLopDays(entry.payableDays, basisDays, daysInMonth).toFixed(2);
   const ncp = computeNcpDays(entry.payableDays, basisDays, daysInMonth).toFixed(2);
   return { ...entry, lopDays: lop, ncpDays: ncp };
 }
@@ -150,7 +164,11 @@ export class AttendanceService {
     if (!company) throw new NotFoundError('Company');
 
     const daysInMonth = getDaysInMonth(month, year);
-    const basisDays = getLopBasisDays(company.payrollPolicy?.lopBasis, daysInMonth).toNumber();
+    const policy =
+      run?.status === 'LOCKED'
+        ? (run.statutorySnapshotJson?.companyPolicy ?? company.payrollPolicy)
+        : company.payrollPolicy;
+    const basisDays = getLopBasisDays(policy?.lopBasis, daysInMonth).toNumber();
 
     const existingEntries = run
       ? await this.attendanceRepo.listEntriesForRun(auth, companyId, run.id)
@@ -159,9 +177,10 @@ export class AttendanceService {
 
     const rows = employees.map((emp) => {
       const entry = entryByEmp.get(emp.id);
-      const saved = entry && run?.status !== 'LOCKED'
-        ? normalizeLegacyAttendance(entry, daysInMonth, basisDays)
-        : entry;
+      const saved =
+        entry && run?.status !== 'LOCKED'
+          ? resolveAttendanceDays(entry, daysInMonth, basisDays)
+          : entry;
       return {
         employeeId: emp.id,
         employeeCode: emp.employeeCode,
@@ -172,6 +191,7 @@ export class AttendanceService {
         weeklyOffDays: saved?.weeklyOffDays ?? '0.00',
         holidayDays: saved?.holidayDays ?? '0.00',
         lopDays: saved?.lopDays ?? '0.00',
+        lopIsExplicit: saved?.lopIsExplicit ?? saved?.source === 'IMPORT',
         otHours: saved?.otHours ?? '0.00',
         ncpDays: saved?.ncpDays ?? '0.00',
         payableDays: saved?.payableDays ?? String(daysInMonth),
@@ -185,7 +205,7 @@ export class AttendanceService {
       year,
       daysInMonth,
       basisDays,
-      weeklyOffPolicy: company.payrollPolicy?.weeklyOffPolicy ?? 'PAID',
+      weeklyOffPolicy: policy?.weeklyOffPolicy ?? 'PAID',
       runStatus: run?.status ?? 'DRAFT',
       defaultTemplate: templates.find((t) => t.isDefault) ?? templates[0] ?? null,
       templates,
@@ -216,7 +236,11 @@ export class AttendanceService {
     const daysInMonth = getDaysInMonth(month, year);
     const run = await this.attendanceRepo.ensureDraftRun(auth, companyId, month, year, daysInMonth);
     if (run.status === 'LOCKED') {
-      throw new AppError(409, ERROR_CODES.RUN_LOCKED, 'Payroll run is LOCKED; attendance cannot be modified');
+      throw new AppError(
+        409,
+        ERROR_CODES.RUN_LOCKED,
+        'Payroll run is LOCKED; attendance cannot be modified',
+      );
     }
 
     const parsed = parseAttendanceSheet(fileBuffer, fileName, headerRowIndex);
@@ -271,7 +295,10 @@ export class AttendanceService {
         paidLeaveDays: numOrZero(columnMapping.paidLeaveDays),
         weeklyOffDays: numOrZero(columnMapping.weeklyOffDays),
         holidayDays: numOrZero(columnMapping.holidayDays),
-        lopDays: columnMapping.lopDays ? numOrZero(columnMapping.lopDays) : undefined,
+        lopDays:
+          columnMapping.lopDays && String(row.data[columnMapping.lopDays] ?? '').trim() !== ''
+            ? numOrZero(columnMapping.lopDays)
+            : undefined,
         otHours: numOrZero(columnMapping.otHours),
       };
 
@@ -284,7 +311,12 @@ export class AttendanceService {
         continue;
       }
 
-      const computed = computeAttendanceMetrics(rawMetrics, daysInMonth, weeklyOffPolicy, basisDays);
+      const computed = computeAttendanceMetrics(
+        rawMetrics,
+        daysInMonth,
+        weeklyOffPolicy,
+        basisDays,
+      );
       if (computed.error) {
         errors.push({
           rowNumber: row.rowNumber,
@@ -351,7 +383,11 @@ export class AttendanceService {
     const daysInMonth = getDaysInMonth(month, year);
     const run = await this.attendanceRepo.ensureDraftRun(auth, companyId, month, year, daysInMonth);
     if (run.status === 'LOCKED') {
-      throw new AppError(409, ERROR_CODES.RUN_LOCKED, 'Payroll run is LOCKED; attendance cannot be edited');
+      throw new AppError(
+        409,
+        ERROR_CODES.RUN_LOCKED,
+        'Payroll run is LOCKED; attendance cannot be edited',
+      );
     }
 
     const weeklyOffPolicy = company.payrollPolicy?.weeklyOffPolicy ?? 'PAID';

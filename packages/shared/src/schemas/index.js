@@ -81,11 +81,20 @@ export const createCompanySchema = z.object({
   address: z.string().trim().min(3).max(500),
   city: z.string().trim().min(2).max(100),
   state: z.string().trim().min(2).max(100),
-  pincode: z.string().trim().regex(/^[0-9]{6}$/, 'Pincode must be 6 digits'),
+  pincode: z
+    .string()
+    .trim()
+    .regex(/^[0-9]{6}$/, 'Pincode must be 6 digits'),
   payrollPolicy: payrollPolicySchema.default({}),
 });
 
 export const updateCompanySchema = createCompanySchema.partial().extend({
+  payrollPolicy: payrollPolicySchema
+    .extend({
+      roundingDefaults: payrollPolicySchema.shape.roundingDefaults.removeDefault().partial(),
+    })
+    .partial()
+    .optional(),
   isActive: z.boolean().optional(),
 });
 

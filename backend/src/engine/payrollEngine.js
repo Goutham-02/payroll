@@ -27,10 +27,19 @@ export function getLopBasisDays(lopBasis, daysInMonth) {
       return new Decimal(26);
     case 'FIXED_30':
       return new Decimal(30);
+    case 'FIXED_31':
+      return new Decimal(31);
     case 'CALENDAR_DAYS':
     default:
       return new Decimal(daysInMonth);
   }
+}
+
+export function computeAutomaticLopDays(payableDays, basisDays, daysInMonth) {
+  const payable = new Decimal(payableDays);
+  return payable.eq(daysInMonth)
+    ? new Decimal(0)
+    : Decimal.max(0, new Decimal(basisDays).minus(payable));
 }
 
 /**
@@ -40,12 +49,11 @@ export function getLopBasisDays(lopBasis, daysInMonth) {
  */
 export function computeNcpDays(payableDays, basisDays, daysInMonth) {
   const payable = new Decimal(payableDays ?? 0);
-  const basis = new Decimal(basisDays ?? daysInMonth);
   const monthDays = new Decimal(daysInMonth);
   if (payable.lte(0)) {
     return monthDays;
   }
-  return Decimal.max(new Decimal(0), basis.minus(payable));
+  return computeAutomaticLopDays(payable, basisDays ?? daysInMonth, monthDays);
 }
 
 /**
@@ -70,8 +78,7 @@ export function calculateEmployeePayroll({
   const payableDays = new Decimal(attendance?.payableDays ?? daysInMonth);
   const lopDays = new Decimal(attendance?.lopDays ?? 0);
   const ncpDays = new Decimal(
-    attendance?.ncpDays ??
-      computeNcpDays(payableDays, basisDays, daysInMonth),
+    attendance?.ncpDays ?? computeNcpDays(payableDays, basisDays, daysInMonth),
   );
   const otHours = new Decimal(attendance?.otHours ?? 0);
 
@@ -283,6 +290,7 @@ export function calculateEmployeePayroll({
     attendance: {
       payableDays: payableDays.toFixed(2),
       lopDays: lopDays.toFixed(2),
+      lopIsExplicit: attendance?.lopIsExplicit ?? attendance?.source === 'IMPORT',
       ncpDays: ncpDays.toFixed(2),
       otHours: otHours.toFixed(2),
       prorationRatio: ratio.toFixed(6),

@@ -332,4 +332,30 @@ describe('Phase 6 API: Verification, History & Audit Log Viewer', () => {
     expect(consAud.body.data.some((l) => l.companyId === COMPANY_B_ID)).toBe(false);
     expect(consAud.body.data.some((l) => l.action === 'VERIFICATION_ISSUE_ACK')).toBe(true);
   });
+
+  it('refreshes findings that predate a recalculation', async () => {
+    const run = store.runs[0];
+    const oldIssue = {
+      id: crypto.randomUUID(),
+      companyId: COMPANY_A_ID,
+      payrollRunId: run.id,
+      employeeId: EMP_A1_ID,
+      issueCode: 'ZERO_ATTENDANCE',
+      severity: 'BLOCKING',
+      createdAt: '2026-11-29T10:00:00.000Z',
+    };
+    const recalculated = {
+      ...store,
+      runs: [{ ...run, status: 'CALCULATED', calculatedAt: '2026-11-30T10:00:00.000Z' }],
+      issues: [oldIssue],
+    };
+    const cons = request.agent(buildPhase6TestApp(recalculated));
+    await cons.post('/api/v1/auth/login').send({ username: 'cons-a', password: 'Qwerty@987' });
+
+    const result = await cons.get(
+      `/api/v1/companies/${COMPANY_A_ID}/payroll/verification?month=11&year=2026`,
+    );
+    expect(result.status).toBe(200);
+    expect(result.body.data.issues.map((issue) => issue.issueCode)).toEqual(['MISSING_UAN']);
+  });
 });
