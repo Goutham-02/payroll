@@ -3,14 +3,18 @@ import { ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME } from '../middleware/auth.js';
 import { UnauthorizedError } from '../models/errors.js';
 import { AuthService } from '../services/AuthService.js';
 
-function setAuthCookies(res, accessToken, refreshToken) {
+function getCookieBaseOptions() {
   const env = getEnv();
-  const baseOptions = {
+  return {
     httpOnly: true,
     secure: env.COOKIE_SECURE || env.NODE_ENV === 'production',
     sameSite: env.COOKIE_SAME_SITE,
     path: '/',
   };
+}
+
+function setAuthCookies(res, accessToken, refreshToken) {
+  const baseOptions = getCookieBaseOptions();
 
   res.cookie(ACCESS_COOKIE_NAME, accessToken, {
     ...baseOptions,
@@ -24,8 +28,9 @@ function setAuthCookies(res, accessToken, refreshToken) {
 }
 
 function clearAuthCookies(res) {
-  res.clearCookie(ACCESS_COOKIE_NAME, { path: '/' });
-  res.clearCookie(REFRESH_COOKIE_NAME, { path: '/' });
+  const baseOptions = getCookieBaseOptions();
+  res.clearCookie(ACCESS_COOKIE_NAME, baseOptions);
+  res.clearCookie(REFRESH_COOKIE_NAME, baseOptions);
 }
 
 export class AuthController {
