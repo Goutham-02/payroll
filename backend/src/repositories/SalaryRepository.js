@@ -323,13 +323,14 @@ export class SalaryRepository extends ScopedRepository {
           ),
         );
 
-      for (const prior of priorRevisions) {
-        if (prior.effectiveFrom !== revisionInput.effectiveFrom) {
-          await tx
-            .update(employeeSalaries)
-            .set({ effectiveTo: revisionInput.previousEffectiveTo, updatedAt: new Date() })
-            .where(eq(employeeSalaries.id, prior.id));
-        }
+      const priorIdsToClose = priorRevisions
+        .filter((prior) => prior.effectiveFrom !== revisionInput.effectiveFrom)
+        .map((prior) => prior.id);
+      if (priorIdsToClose.length > 0) {
+        await tx
+          .update(employeeSalaries)
+          .set({ effectiveTo: revisionInput.previousEffectiveTo, updatedAt: new Date() })
+          .where(inArray(employeeSalaries.id, priorIdsToClose));
       }
 
       const [created] = await tx

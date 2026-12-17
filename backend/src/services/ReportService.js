@@ -46,8 +46,10 @@ export class ReportService {
       const files = await this.reportRepo.listReportsForRun(auth, companyId, run.id);
       return { run, files };
     }
-    const files = await this.reportRepo.listReportsForCompany(auth, companyId);
-    const runs = await this.payrollRepo.listRunsForCompany(auth, companyId);
+    const [files, runs] = await Promise.all([
+      this.reportRepo.listReportsForCompany(auth, companyId),
+      this.payrollRepo.listRunsForCompany(auth, companyId),
+    ]);
     return { runs, files };
   }
 
@@ -60,21 +62,24 @@ export class ReportService {
   }
 
   async loadReportContext(auth, companyId, month, year, reportType) {
-    const company = await this.companyRepo.findByIdScoped(auth, companyId);
+    const [company, run] = await Promise.all([
+      this.companyRepo.findByIdScoped(auth, companyId),
+      this.payrollRepo.findRun(auth, companyId, month, year),
+    ]);
     if (!company) {
       throw new NotFoundError('Company');
     }
 
-    const run = await this.payrollRepo.findRun(auth, companyId, month, year);
-    const lines = run ? await this.payrollRepo.listLinesForRun(auth, companyId, run.id) : [];
+    if (!reportType && (!run || run.status === 'DRAFT')) return null;
 
-    if (!reportType && (!run || run.status === 'DRAFT' || !lines.length)) return null;
-
-    const [branches, rawEmployees, previousRun] = await Promise.all([
+    const [lines, branches, rawEmployees, previousRun] = await Promise.all([
+      run ? this.payrollRepo.listLinesForRun(auth, companyId, run.id) : Promise.resolve([]),
       this.companyRepo.listBranches(auth, companyId),
       this.employeeRepo.listScoped(auth, companyId),
       this.payrollRepo.findPreviousRun(auth, companyId, month, year),
     ]);
+
+    if (!reportType && !lines.length) return null;
 
     const employeesById = new Map();
     for (const raw of rawEmployees) {
@@ -139,10 +144,16 @@ export class ReportService {
             !activeIds.has(e.id),
         );
 
+      const uniqueDoes = [...new Set(exitedRecent.map(({ raw: e }) => e.doe))];
+      const salMaps = await Promise.all(
+        uniqueDoes.map((doe) => this.payrollRepo.listActiveSalariesAsOf(auth, companyId, doe)),
+      );
+      const salMapByDoe = new Map(uniqueDoes.map((doe, i) => [doe, salMaps[i]]));
+
       for (const { raw: e, idx } of exitedRecent) {
         const dto = employeesById.get(e.id);
-        const salMap = await this.payrollRepo.listActiveSalariesAsOf(auth, companyId, e.doe);
-        const sal = salMap.get(e.id);
+        const salMap = salMapByDoe.get(e.doe);
+        const sal = salMap?.get(e.id);
         let basicRate = 0;
         let hraRate = 0;
         for (const comp of sal?.components ?? []) {

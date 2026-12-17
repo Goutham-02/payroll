@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import {
   employeeSalaries,
   employeeSalaryComponents,
@@ -193,20 +193,22 @@ export class PayrollRepository extends ScopedRepository {
           .returning();
       }
 
-      for (const ep of esiPeriodUpserts) {
+      if (esiPeriodUpserts.length > 0) {
         await tx
           .insert(esiContributionPeriods)
-          .values({
-            companyId,
-            employeeId: ep.employeeId,
-            periodType: ep.periodType,
-            periodYear: ep.periodYear,
-            periodStart: ep.periodStart,
-            periodEnd: ep.periodEnd,
-            isEligibleAtStart: ep.isEligibleAtStart,
-            initialEsiWage: ep.initialEsiWage,
-            crossedCeilingInMonth: ep.crossedCeilingInMonth,
-          })
+          .values(
+            esiPeriodUpserts.map((ep) => ({
+              companyId,
+              employeeId: ep.employeeId,
+              periodType: ep.periodType,
+              periodYear: ep.periodYear,
+              periodStart: ep.periodStart,
+              periodEnd: ep.periodEnd,
+              isEligibleAtStart: ep.isEligibleAtStart,
+              initialEsiWage: ep.initialEsiWage,
+              crossedCeilingInMonth: ep.crossedCeilingInMonth,
+            })),
+          )
           .onConflictDoUpdate({
             target: [
               esiContributionPeriods.companyId,
@@ -215,7 +217,7 @@ export class PayrollRepository extends ScopedRepository {
               esiContributionPeriods.periodYear,
             ],
             set: {
-              crossedCeilingInMonth: ep.crossedCeilingInMonth,
+              crossedCeilingInMonth: sql`excluded.crossed_ceiling_in_month`,
               updatedAt: new Date(),
             },
           });

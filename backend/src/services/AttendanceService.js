@@ -141,14 +141,16 @@ export class AttendanceService {
   }
 
   async getAttendanceGrid(auth, companyId, month, year) {
-    const company = await this.companyRepo.findByIdScoped(auth, companyId);
+    const [company, run, templates, employees] = await Promise.all([
+      this.companyRepo.findByIdScoped(auth, companyId),
+      this.attendanceRepo.findRun(auth, companyId, month, year),
+      this.attendanceRepo.listTemplates(auth, companyId),
+      this.employeeRepo.listScoped(auth, companyId, { status: 'ACTIVE' }),
+    ]);
     if (!company) throw new NotFoundError('Company');
 
     const daysInMonth = getDaysInMonth(month, year);
     const basisDays = getLopBasisDays(company.payrollPolicy?.lopBasis, daysInMonth).toNumber();
-    const run = await this.attendanceRepo.findRun(auth, companyId, month, year);
-    const templates = await this.attendanceRepo.listTemplates(auth, companyId);
-    const employees = await this.employeeRepo.listScoped(auth, companyId, { status: 'ACTIVE' });
 
     const existingEntries = run
       ? await this.attendanceRepo.listEntriesForRun(auth, companyId, run.id)

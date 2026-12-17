@@ -34,10 +34,11 @@ export class VerificationService {
   }
 
   async runVerification(auth, companyId, month, year, opts = { recordAudit: true }) {
-    const company = await this.companyRepo.findByIdScoped(auth, companyId);
+    const [company, run] = await Promise.all([
+      this.companyRepo.findByIdScoped(auth, companyId),
+      this.payrollRepo.findRun(auth, companyId, month, year),
+    ]);
     if (!company) throw new NotFoundError('Company');
-
-    const run = await this.payrollRepo.findRun(auth, companyId, month, year);
     if (!run) throw new NotFoundError('PayrollRun');
 
     const [lines, rawEmployees, previousRun] = await Promise.all([

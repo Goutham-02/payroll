@@ -81,8 +81,12 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
-    await this.userRepo.recordLastLogin(user.id);
-    const allowedCompanyIds = await this.userRepo.getAllowedCompanyIds(user.id, user.roleName);
+    const familyId = crypto.randomUUID();
+    const [, allowedCompanyIds, refreshToken] = await Promise.all([
+      this.userRepo.recordLastLogin(user.id),
+      this.userRepo.getAllowedCompanyIds(user.id, user.roleName),
+      this.issueRefreshToken(user.id, familyId),
+    ]);
     const dto = {
       id: user.id,
       email: user.email,
@@ -91,9 +95,7 @@ export class AuthService {
       allowedCompanyIds,
     };
 
-    const familyId = crypto.randomUUID();
     const accessToken = this.signAccessToken(dto);
-    const refreshToken = await this.issueRefreshToken(user.id, familyId);
 
     await this.auditService.record({
       companyId: null,

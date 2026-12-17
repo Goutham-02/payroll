@@ -6,6 +6,7 @@ import {
   payrollRuns,
   userCompanyAccess,
 } from '../db/schema/index.js';
+import { invalidateAuthCache } from '../middleware/auth.js';
 import { ScopedRepository } from './ScopedRepository.js';
 
 export class CompanyRepository extends ScopedRepository {
@@ -66,6 +67,7 @@ export class CompanyRepository extends ScopedRepository {
         .values({ userId: auth.userId, companyId: created.id })
         .onConflictDoNothing();
 
+      invalidateAuthCache();
       return created;
     });
   }

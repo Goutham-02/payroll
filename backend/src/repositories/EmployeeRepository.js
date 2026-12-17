@@ -124,51 +124,75 @@ export class EmployeeRepository extends ScopedRepository {
     return rows[0] ?? null;
   }
 
-  async createEmployee(auth, companyId, input) {
+  async listExistingIdentifiersScoped(auth, companyId) {
     this.assertCompanyAccess(auth, companyId);
+    return this.db
+      .select({
+        employeeCode: employees.employeeCode,
+        uanHash: employees.uanHash,
+      })
+      .from(employees)
+      .where(and(eq(employees.companyId, companyId), this.companyScope(auth, employees.companyId)));
+  }
 
+  buildEmployeeValues(companyId, input) {
     const uan = input.uan ? input.uan.trim() : null;
     const bankAcc = input.bankAccountNumber ? input.bankAccountNumber.trim() : null;
     const aadhaar = input.aadhaar ? input.aadhaar.trim() : null;
     const pan = input.pan ? input.pan.trim().toUpperCase() : null;
 
+    return {
+      companyId,
+      branchId: input.branchId,
+      employeeCode: input.employeeCode,
+      name: input.name,
+      fatherOrSpouseName: input.fatherOrSpouseName || null,
+      gender: input.gender,
+      dob: input.dob,
+      doj: input.doj,
+      doe: input.doe ?? null,
+      exitReason: input.exitReason ?? null,
+      uanEncrypted: encryptSensitive(uan),
+      uanHash: hashForLookup(uan),
+      uanLast4: extractLast4(uan),
+      esiIpNumber: input.esiIpNumber || null,
+      bankName: input.bankName || null,
+      bankIfsc: input.bankIfsc || null,
+      bankAccountEncrypted: encryptSensitive(bankAcc),
+      bankAccountLast4: extractLast4(bankAcc),
+      aadhaarEncrypted: encryptSensitive(aadhaar),
+      aadhaarHash: hashForLookup(aadhaar),
+      panEncrypted: encryptSensitive(pan),
+      status: input.status,
+      pfApplicable: input.pfApplicable,
+      esiApplicable: input.esiApplicable,
+      pfOnActualWages: input.pfOnActualWages,
+      isInternationalWorker: input.isInternationalWorker,
+      ptApplicable: input.ptApplicable,
+    };
+  }
+
+  async createEmployee(auth, companyId, input) {
+    this.assertCompanyAccess(auth, companyId);
+
     const [created] = await this.db
       .insert(employees)
-      .values({
-        companyId,
-        branchId: input.branchId,
-        employeeCode: input.employeeCode,
-        name: input.name,
-        fatherOrSpouseName: input.fatherOrSpouseName || null,
-        gender: input.gender,
-        dob: input.dob,
-        doj: input.doj,
-        doe: input.doe ?? null,
-        exitReason: input.exitReason ?? null,
-        uanEncrypted: encryptSensitive(uan),
-        uanHash: hashForLookup(uan),
-        uanLast4: extractLast4(uan),
-        esiIpNumber: input.esiIpNumber || null,
-        bankName: input.bankName || null,
-        bankIfsc: input.bankIfsc || null,
-        bankAccountEncrypted: encryptSensitive(bankAcc),
-        bankAccountLast4: extractLast4(bankAcc),
-        aadhaarEncrypted: encryptSensitive(aadhaar),
-        aadhaarHash: hashForLookup(aadhaar),
-        panEncrypted: encryptSensitive(pan),
-        status: input.status,
-        pfApplicable: input.pfApplicable,
-        esiApplicable: input.esiApplicable,
-        pfOnActualWages: input.pfOnActualWages,
-        isInternationalWorker: input.isInternationalWorker,
-        ptApplicable: input.ptApplicable,
-      })
+      .values(this.buildEmployeeValues(companyId, input))
       .returning();
 
     if (!created) {
       throw new Error('Failed to create employee');
     }
     return created;
+  }
+
+  async createEmployeesBulk(auth, companyId, inputs) {
+    this.assertCompanyAccess(auth, companyId);
+    if (inputs.length === 0) return [];
+    return this.db
+      .insert(employees)
+      .values(inputs.map((input) => this.buildEmployeeValues(companyId, input)))
+      .returning();
   }
 
   async updateEmployee(auth, companyId, employeeId, input) {

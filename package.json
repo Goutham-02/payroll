@@ -19,6 +19,7 @@
     "db:generate": "npm --workspace=backend run db:generate",
     "db:migrate": "npm --workspace=backend run db:migrate",
     "db:seed": "npm --workspace=backend run db:seed",
+    "db:clean": "npm --workspace=backend run db:clean",
     "desktop:build": "npm run build && electron-builder --win nsis --x64 --publish never",
     "desktop:release": "npm run build && electron-builder --win nsis --x64 --publish always"
   },

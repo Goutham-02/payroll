@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb } from '../config/db.js';
 import { companies, refreshTokens, roles, userCompanyAccess, users } from '../db/schema/index.js';
+import { invalidateAuthCache } from '../middleware/auth.js';
 
 export class UserRepository {
   constructor(db) {
@@ -155,6 +156,7 @@ export class UserRepository {
             .onConflictDoNothing();
         }
       }
+      invalidateAuthCache(userId);
       return updated;
     });
   }

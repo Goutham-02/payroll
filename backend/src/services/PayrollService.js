@@ -78,14 +78,15 @@ export class PayrollService {
   }
 
   async calculateRun(auth, companyId, month, year) {
-    const company = await this.companyRepo.findByIdScoped(auth, companyId);
-    if (!company) throw new NotFoundError('Company');
-
     const daysInMonth = getDaysInMonth(month, year);
     const monthStartIso = `${year}-${String(month).padStart(2, '0')}-01`;
     const monthEndIso = `${year}-${String(month).padStart(2, '0')}-${String(daysInMonth).padStart(2, '0')}`;
 
-    const run = await this.attendanceRepo.ensureDraftRun(auth, companyId, month, year, daysInMonth);
+    const [company, run] = await Promise.all([
+      this.companyRepo.findByIdScoped(auth, companyId),
+      this.attendanceRepo.ensureDraftRun(auth, companyId, month, year, daysInMonth),
+    ]);
+    if (!company) throw new NotFoundError('Company');
     if (run.status === 'LOCKED') {
       throw new AppError(
         409,
@@ -95,8 +96,9 @@ export class PayrollService {
     }
 
     const isRecalculate = run.status !== 'DRAFT';
+    const periodInfo = getEsiContributionPeriod(month, year);
 
-    const [branches, employees, salariesMap, attendanceRows, adjustments, statutoryConfig] =
+    const [branches, employees, salariesMap, attendanceRows, adjustments, statutoryConfig, esiRecords] =
       await Promise.all([
         this.companyRepo.listBranches(auth, companyId),
         this.employeeRepo.listScoped(auth, companyId),
@@ -104,6 +106,12 @@ export class PayrollService {
         this.attendanceRepo.listEntriesForRun(auth, companyId, run.id),
         this.adjustmentRepo.listForRun(auth, companyId, run.id),
         this.statutoryService.getEffectiveConfig(auth, companyId, monthEndIso),
+        this.payrollRepo.listEsiPeriods(
+          auth,
+          companyId,
+          periodInfo.periodType,
+          periodInfo.periodYear,
+        ),
       ]);
 
     const branchStateById = new Map(branches.map((b) => [b.id, b.state]));
@@ -116,27 +124,16 @@ export class PayrollService {
       adjByEmp.set(adj.employeeId, list);
     }
 
-    const periodInfo = getEsiContributionPeriod(month, year);
-    const esiRecords = await this.payrollRepo.listEsiPeriods(
-      auth,
-      companyId,
-      periodInfo.periodType,
-      periodInfo.periodYear,
-    );
     const esiByEmp = new Map(esiRecords.map((r) => [r.employeeId, r]));
 
-    // Cache resolved PT slabs per state
-    const ptSlabsByState = new Map();
-    for (const state of new Set([company.state, ...branchStateById.values()])) {
-      const slabs = await this.statutoryService.getEffectivePtSlabs(
-        auth,
-        companyId,
-        state,
-        null,
-        monthEndIso,
-      );
-      ptSlabsByState.set(state, slabs);
-    }
+    // Cache resolved PT slabs per state in parallel
+    const uniqueStates = [...new Set([company.state, ...branchStateById.values()])];
+    const slabLists = await Promise.all(
+      uniqueStates.map((state) =>
+        this.statutoryService.getEffectivePtSlabs(auth, companyId, state, null, monthEndIso),
+      ),
+    );
+    const ptSlabsByState = new Map(uniqueStates.map((state, i) => [state, slabLists[i]]));
 
     const computedLines = [];
     const esiPeriodUpserts = [];

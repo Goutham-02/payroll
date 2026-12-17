@@ -15,8 +15,9 @@ export function getPool() {
     poolInstance = new Pool({
       connectionString,
       max: 10,
-      idleTimeoutMillis: 30_000,
+      idleTimeoutMillis: 300_000,
       connectionTimeoutMillis: 10_000,
+      keepAlive: true,
     });
   }
   return poolInstance;

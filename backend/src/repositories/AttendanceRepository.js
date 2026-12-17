@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import {
   attendanceEntries,
   attendanceImportTemplates,
@@ -81,49 +81,44 @@ export class AttendanceRepository extends ScopedRepository {
     this.assertCompanyAccess(auth, companyId);
     if (entries.length === 0) return [];
 
-    return this.db.transaction(async (tx) => {
-      const results = [];
-      for (const entry of entries) {
-        const [saved] = await tx
-          .insert(attendanceEntries)
-          .values({
-            companyId,
-            payrollRunId,
-            employeeId: entry.employeeId,
-            daysInMonth: entry.daysInMonth,
-            presentDays: entry.presentDays,
-            paidLeaveDays: entry.paidLeaveDays,
-            weeklyOffDays: entry.weeklyOffDays,
-            holidayDays: entry.holidayDays,
-            lopDays: entry.lopDays,
-            otHours: entry.otHours,
-            ncpDays: entry.ncpDays,
-            payableDays: entry.payableDays,
-            esiZeroWageReasonCode: entry.esiZeroWageReasonCode ?? null,
-            source: entry.source,
-          })
-          .onConflictDoUpdate({
-            target: [attendanceEntries.payrollRunId, attendanceEntries.employeeId],
-            set: {
-              daysInMonth: entry.daysInMonth,
-              presentDays: entry.presentDays,
-              paidLeaveDays: entry.paidLeaveDays,
-              weeklyOffDays: entry.weeklyOffDays,
-              holidayDays: entry.holidayDays,
-              lopDays: entry.lopDays,
-              otHours: entry.otHours,
-              ncpDays: entry.ncpDays,
-              payableDays: entry.payableDays,
-              esiZeroWageReasonCode: entry.esiZeroWageReasonCode ?? null,
-              source: entry.source,
-              updatedAt: new Date(),
-            },
-          })
-          .returning();
-        results.push(saved);
-      }
-      return results;
-    });
+    return this.db
+      .insert(attendanceEntries)
+      .values(
+        entries.map((entry) => ({
+          companyId,
+          payrollRunId,
+          employeeId: entry.employeeId,
+          daysInMonth: entry.daysInMonth,
+          presentDays: entry.presentDays,
+          paidLeaveDays: entry.paidLeaveDays,
+          weeklyOffDays: entry.weeklyOffDays,
+          holidayDays: entry.holidayDays,
+          lopDays: entry.lopDays,
+          otHours: entry.otHours,
+          ncpDays: entry.ncpDays,
+          payableDays: entry.payableDays,
+          esiZeroWageReasonCode: entry.esiZeroWageReasonCode ?? null,
+          source: entry.source,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [attendanceEntries.payrollRunId, attendanceEntries.employeeId],
+        set: {
+          daysInMonth: sql`excluded.days_in_month`,
+          presentDays: sql`excluded.present_days`,
+          paidLeaveDays: sql`excluded.paid_leave_days`,
+          weeklyOffDays: sql`excluded.weekly_off_days`,
+          holidayDays: sql`excluded.holiday_days`,
+          lopDays: sql`excluded.lop_days`,
+          otHours: sql`excluded.ot_hours`,
+          ncpDays: sql`excluded.ncp_days`,
+          payableDays: sql`excluded.payable_days`,
+          esiZeroWageReasonCode: sql`excluded.esi_zero_wage_reason_code`,
+          source: sql`excluded.source`,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
   }
 
   async listTemplates(auth, companyId) {

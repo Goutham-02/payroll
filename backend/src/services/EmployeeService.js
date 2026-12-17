@@ -214,7 +214,10 @@ export class EmployeeService {
   }
 
   async bulkImport(auth, companyId, fileBuffer, fileName) {
-    const companyBranches = await this.companyRepo.listBranches(auth, companyId);
+    const [companyBranches, existingIdentifiers] = await Promise.all([
+      this.companyRepo.listBranches(auth, companyId),
+      this.employeeRepo.listExistingIdentifiersScoped(auth, companyId),
+    ]);
     const branchByCode = new Map(companyBranches.map((b) => [b.code.toUpperCase(), b.id]));
     const defaultBranchId =
       companyBranches.find((b) => b.isHeadOffice)?.id ?? companyBranches[0]?.id;
@@ -223,9 +226,12 @@ export class EmployeeService {
       throw new ValidationError('Company has no branches configured');
     }
 
+    const seenCodes = new Set(existingIdentifiers.map((e) => e.employeeCode));
+    const seenUanHashes = new Set(existingIdentifiers.map((e) => e.uanHash).filter(Boolean));
+
     const rawRows = parseSpreadsheetRows(fileBuffer, fileName);
     const errors = [];
-    let importedCount = 0;
+    const validToInsert = [];
 
     for (let i = 0; i < rawRows.length; i++) {
       const rowNum = i + 2;
@@ -303,45 +309,37 @@ export class EmployeeService {
         continue;
       }
 
-      try {
-        const existingCode = await this.employeeRepo.findByCodeScoped(
-          auth,
-          companyId,
-          parsed.data.employeeCode,
-        );
-        if (existingCode) {
-          errors.push({
-            rowNumber: rowNum,
-            employeeCode: parsed.data.employeeCode,
-            errors: [`Duplicate employee code "${parsed.data.employeeCode}"`],
-          });
-          continue;
-        }
-
-        if (parsed.data.uan) {
-          const uanHash = hashForLookup(parsed.data.uan);
-          if (uanHash) {
-            const dupUan = await this.employeeRepo.findByUanHashScoped(auth, companyId, uanHash);
-            if (dupUan) {
-              errors.push({
-                rowNumber: rowNum,
-                employeeCode: parsed.data.employeeCode,
-                errors: ['Duplicate UAN already registered in this company'],
-              });
-              continue;
-            }
-          }
-        }
-
-        await this.employeeRepo.createEmployee(auth, companyId, parsed.data);
-        importedCount++;
-      } catch (err) {
+      if (seenCodes.has(parsed.data.employeeCode)) {
         errors.push({
           rowNumber: rowNum,
           employeeCode: parsed.data.employeeCode,
-          errors: [err instanceof Error ? err.message : 'Unexpected import error'],
+          errors: [`Duplicate employee code "${parsed.data.employeeCode}"`],
         });
+        continue;
       }
+
+      let uanHash = null;
+      if (parsed.data.uan) {
+        uanHash = hashForLookup(parsed.data.uan);
+        if (uanHash && seenUanHashes.has(uanHash)) {
+          errors.push({
+            rowNumber: rowNum,
+            employeeCode: parsed.data.employeeCode,
+            errors: ['Duplicate UAN already registered in this company'],
+          });
+          continue;
+        }
+      }
+
+      seenCodes.add(parsed.data.employeeCode);
+      if (uanHash) seenUanHashes.add(uanHash);
+      validToInsert.push(parsed.data);
+    }
+
+    let importedCount = 0;
+    if (validToInsert.length > 0) {
+      const created = await this.employeeRepo.createEmployeesBulk(auth, companyId, validToInsert);
+      importedCount = created.length;
     }
 
     await this.auditService.record({

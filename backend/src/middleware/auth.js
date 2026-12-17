@@ -6,6 +6,17 @@ import { UserRepository } from '../repositories/UserRepository.js';
 export const ACCESS_COOKIE_NAME = 'payroll_access_token';
 export const REFRESH_COOKIE_NAME = 'payroll_refresh_token';
 
+const AUTH_CACHE_TTL_MS = 30_000;
+const authContextCache = new Map();
+
+export function invalidateAuthCache(userId) {
+  if (userId) {
+    authContextCache.delete(userId);
+  } else {
+    authContextCache.clear();
+  }
+}
+
 export function createAuthMiddleware(userRepo = new UserRepository()) {
   return async (req, _res, next) => {
     try {
@@ -22,12 +33,49 @@ export function createAuthMiddleware(userRepo = new UserRepository()) {
         throw new UnauthorizedError('Invalid or expired access token');
       }
 
-      const user = await userRepo.findById(payload.sub);
+      const useCache = env.NODE_ENV !== 'test';
+      const now = Date.now();
+      let cached = useCache ? authContextCache.get(payload.sub) : undefined;
+      if (cached && cached.expiresAt <= now) {
+        authContextCache.delete(payload.sub);
+        cached = undefined;
+      }
+
+      let user;
+      let allowedCompanyIds;
+      if (cached) {
+        user = cached.user;
+        allowedCompanyIds = cached.allowedCompanyIds;
+      } else if (payload.role) {
+        const [fetchedUser, fetchedCompanyIds] = await Promise.all([
+          userRepo.findById(payload.sub),
+          userRepo.getAllowedCompanyIds(payload.sub, payload.role),
+        ]);
+        user = fetchedUser;
+        if (user && user.isActive) {
+          allowedCompanyIds =
+            user.roleName === payload.role
+              ? fetchedCompanyIds
+              : await userRepo.getAllowedCompanyIds(user.id, user.roleName);
+        }
+      } else {
+        user = await userRepo.findById(payload.sub);
+        if (user && user.isActive) {
+          allowedCompanyIds = await userRepo.getAllowedCompanyIds(user.id, user.roleName);
+        }
+      }
+
       if (!user || !user.isActive) {
         throw new UnauthorizedError('Account is inactive or not found');
       }
 
-      const allowedCompanyIds = await userRepo.getAllowedCompanyIds(user.id, user.roleName);
+      if (useCache && !cached) {
+        authContextCache.set(user.id, {
+          user,
+          allowedCompanyIds,
+          expiresAt: now + AUTH_CACHE_TTL_MS,
+        });
+      }
 
       req.auth = {
         userId: user.id,
