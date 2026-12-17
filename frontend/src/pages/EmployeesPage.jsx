@@ -1,6 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { createEmployeeSchema, exitEmployeeSchema } from '@payroll/shared';
+import { createEmployeeSchema, exitEmployeeSchema, updateEmployeeSchema } from '@payroll/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createColumnHelper,
@@ -8,7 +8,7 @@ import {
   getCoreRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { Plus, Search, Upload, UserMinus } from 'lucide-react';
+import { Pencil, Plus, Search, Upload, UserMinus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { ModalDialog } from '../components/ui/ModalDialog';
@@ -29,6 +29,7 @@ export function EmployeesPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [addOpen, setAddOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [exitTarget, setExitTarget] = useState(null);
   const [importResult, setImportResult] = useState(null);
@@ -68,6 +69,10 @@ export function EmployeesPage() {
     },
   });
 
+  const editForm = useForm({
+    resolver: zodResolver(updateEmployeeSchema),
+  });
+
   const exitForm = useForm({
     resolver: zodResolver(exitEmployeeSchema),
   });
@@ -85,6 +90,22 @@ export function EmployeesPage() {
     },
     onError: (err) => {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Failed to create employee');
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }) =>
+      apiRequest(`/companies/${selectedCompanyId}/employees/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['employees', selectedCompanyId] });
+      setEditTarget(null);
+      editForm.reset();
+    },
+    onError: (err) => {
+      setErrorMsg(err instanceof ApiClientError ? err.message : 'Failed to update employee');
     },
   });
 
@@ -163,22 +184,54 @@ export function EmployeesPage() {
         id: 'actions',
         header: 'Actions',
         cell: ({ row }) =>
-          canWrite && row.original.status === 'ACTIVE' ? (
-            <button
-              type="button"
-              onClick={() => {
-                setErrorMsg(null);
-                setExitTarget(row.original);
-              }}
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-google-red hover:bg-google-redSoft"
-            >
-              <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
-              Exit
-            </button>
+          canWrite ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const emp = row.original;
+                  setErrorMsg(null);
+                  editForm.reset({
+                    branchId: emp.branchId ?? branches[0]?.id ?? '',
+                    name: emp.name ?? '',
+                    gender: emp.gender ?? 'MALE',
+                    dob: emp.dob ?? '',
+                    doj: emp.doj ?? '',
+                    uan: emp.uan ?? '',
+                    esiIpNumber: emp.esiIpNumber ?? '',
+                    bankAccountNumber: emp.bankAccountNumber ?? '',
+                    status: emp.status ?? 'ACTIVE',
+                    pfApplicable: Boolean(emp.pfApplicable),
+                    esiApplicable: Boolean(emp.esiApplicable),
+                    pfOnActualWages: Boolean(emp.pfOnActualWages),
+                    isInternationalWorker: Boolean(emp.isInternationalWorker),
+                    ptApplicable: Boolean(emp.ptApplicable),
+                  });
+                  setEditTarget(emp);
+                }}
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-google-blueText hover:bg-google-blueSoft"
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit
+              </button>
+              {row.original.status === 'ACTIVE' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setExitTarget(row.original);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-google-red hover:bg-google-redSoft"
+                >
+                  <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
+                  Exit
+                </button>
+              )}
+            </div>
           ) : null,
       }),
     ],
-    [canWrite],
+    [canWrite, branches, editForm],
   );
 
   const visibleEmployees = useMemo(
@@ -422,6 +475,137 @@ export function EmployeesPage() {
             </Button>
             <Button type="submit" disabled={createMutation.isPending}>
               {createMutation.isPending ? 'Saving...' : 'Save Employee'}
+            </Button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        title={`Edit Employee: ${editTarget?.name ?? ''}`}
+      >
+        {errorMsg && (
+          <div role="alert" className="mb-4 rounded-xl bg-google-redSoft p-3 text-sm text-google-red">
+            {errorMsg}
+          </div>
+        )}
+        <form
+          onSubmit={editForm.handleSubmit(
+            (v) => editTarget && updateMutation.mutate({ id: editTarget.id, data: v }),
+          )}
+          className="grid gap-4 sm:grid-cols-2"
+        >
+          <div>
+            <label htmlFor="edit-code" className="mb-1 block text-xs font-medium">
+              Employee Code
+            </label>
+            <Input id="edit-code" value={editTarget?.employeeCode ?? ''} disabled />
+          </div>
+          <div>
+            <label htmlFor="edit-branch" className="mb-1 block text-xs font-medium">
+              Branch
+            </label>
+            <select
+              id="edit-branch"
+              className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
+              {...editForm.register('branchId')}
+            >
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.code})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="edit-name" className="mb-1 block text-xs font-medium">
+              Full Name
+            </label>
+            <Input id="edit-name" {...editForm.register('name')} />
+          </div>
+          <div>
+            <label htmlFor="edit-gender" className="mb-1 block text-xs font-medium">
+              Gender
+            </label>
+            <select
+              id="edit-gender"
+              className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
+              {...editForm.register('gender')}
+            >
+              <option value="MALE">Male</option>
+              <option value="FEMALE">Female</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="edit-status" className="mb-1 block text-xs font-medium">
+              Status
+            </label>
+            <select
+              id="edit-status"
+              className="w-full rounded-lg border border-google-border bg-google-surface px-3 py-2 text-sm text-google-text"
+              {...editForm.register('status')}
+            >
+              <option value="ACTIVE">Active</option>
+              <option value="ON_HOLD">On Hold</option>
+              <option value="EXITED">Exited</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="edit-uan" className="mb-1 block text-xs font-medium">
+              UAN (12 digits, encrypted at rest)
+            </label>
+            <Input id="edit-uan" placeholder="100900100001" {...editForm.register('uan')} />
+          </div>
+          <div>
+            <label htmlFor="edit-ip" className="mb-1 block text-xs font-medium">
+              ESIC IP Number
+            </label>
+            <Input id="edit-ip" {...editForm.register('esiIpNumber')} />
+          </div>
+          <div>
+            <label htmlFor="edit-dob" className="mb-1 block text-xs font-medium">
+              Date of Birth
+            </label>
+            <Input id="edit-dob" type="date" {...editForm.register('dob')} />
+          </div>
+          <div>
+            <label htmlFor="edit-doj" className="mb-1 block text-xs font-medium">
+              Date of Joining
+            </label>
+            <Input id="edit-doj" type="date" {...editForm.register('doj')} />
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="edit-acc" className="mb-1 block text-xs font-medium">
+              Bank Account Number (encrypted at rest)
+            </label>
+            <Input id="edit-acc" {...editForm.register('bankAccountNumber')} />
+          </div>
+          <div className="sm:col-span-2 flex flex-wrap gap-4 pt-1 text-sm">
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" {...editForm.register('pfApplicable')} />
+              PF Applicable
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" {...editForm.register('esiApplicable')} />
+              ESI Applicable
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" {...editForm.register('pfOnActualWages')} />
+              PF on Actual Wages
+            </label>
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" {...editForm.register('ptApplicable')} />
+              PT Applicable
+            </label>
+          </div>
+          <div className="sm:col-span-2 flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setEditTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={updateMutation.isPending}>
+              {updateMutation.isPending ? 'Saving...' : 'Update Employee'}
             </Button>
           </div>
         </form>

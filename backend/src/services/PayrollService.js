@@ -1,7 +1,7 @@
 import { ERROR_CODES } from '@payroll/shared';
 import Decimal from 'decimal.js';
 import { getEsiContributionPeriod } from '../engine/esiPeriod.js';
-import { calculateEmployeePayroll, getLopBasisDays } from '../engine/payrollEngine.js';
+import { calculateEmployeePayroll, computeNcpDays, getLopBasisDays } from '../engine/payrollEngine.js';
 import { applyStatutoryRounding as applyDecimalStatutoryRounding } from '../engine/rounding.js';
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../models/errors.js';
 import { AdjustmentRepository } from '../repositories/AdjustmentRepository.js';
@@ -176,11 +176,12 @@ export class PayrollService {
             : daysInMonth;
         const payable = Math.max(0, effEnd - effStart + 1);
         const lop = Math.max(0, basisDays.toNumber() - payable);
+        const ncp = computeNcpDays(payable, basisDays, daysInMonth).toNumber();
         attendance = {
           daysInMonth: String(daysInMonth),
           payableDays: String(payable),
           lopDays: String(lop),
-          ncpDays: String(lop),
+          ncpDays: String(ncp),
           otHours: '0.00',
         };
       }

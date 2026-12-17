@@ -34,6 +34,21 @@ export function getLopBasisDays(lopBasis, daysInMonth) {
 }
 
 /**
+ * Compute Non-Contributory Period (NCP) days.
+ * If the employee has 0 (or <= 0) payable days (absent for the entire period),
+ * NCP days equals the calendar days in that month; otherwise it is clamped to >= 0.
+ */
+export function computeNcpDays(payableDays, basisDays, daysInMonth) {
+  const payable = new Decimal(payableDays ?? 0);
+  const basis = new Decimal(basisDays ?? daysInMonth);
+  const monthDays = new Decimal(daysInMonth);
+  if (payable.lte(0)) {
+    return monthDays;
+  }
+  return Decimal.max(new Decimal(0), basis.minus(payable));
+}
+
+/**
  * Pure payroll calculation engine (zero DB, zero I/O, Decimal.js only).
  * Every statutory rate, ceiling, cap, age cutoff, and rounding mode is read from `statutoryConfig` and `ptSlabs`.
  */
@@ -56,8 +71,7 @@ export function calculateEmployeePayroll({
   const lopDays = new Decimal(attendance?.lopDays ?? 0);
   const ncpDays = new Decimal(
     attendance?.ncpDays ??
-      attendance?.lopDays ??
-      Decimal.max(new Decimal(0), basisDays.minus(payableDays)),
+      computeNcpDays(payableDays, basisDays, daysInMonth),
   );
   const otHours = new Decimal(attendance?.otHours ?? 0);
 

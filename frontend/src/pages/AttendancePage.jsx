@@ -164,11 +164,12 @@ export function AttendancePage() {
         const h = Number(next.holidayDays || 0);
         const payable = p + pl + (data?.weeklyOffPolicy === 'UNPAID' ? 0 : wo) + h;
         const lop = Math.max(0, basisDays - payable);
+        const ncp = payable <= 0 ? daysInMonth : lop;
         return {
           ...next,
           payableDays: payable.toFixed(2),
           lopDays: lop.toFixed(2),
-          ncpDays: lop.toFixed(2),
+          ncpDays: ncp.toFixed(2),
         };
       }),
     );

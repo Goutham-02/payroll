@@ -187,6 +187,9 @@ export class PaysheetXlsxGenerator {
     const resolvedConfig = statutoryConfig ?? run.statutorySnapshotJson?.config ?? {};
     const companyPolicy = run.statutorySnapshotJson?.companyPolicy ?? company.payrollPolicy ?? {};
     const dayDivisor = getDayDivisor(companyPolicy, run);
+    const daysInMonth = Number(
+      run?.daysInMonth ?? new Date(Date.UTC(run.year, run.month, 0)).getUTCDate(),
+    );
 
     const epfEeRate = new Decimal(resolvedConfig.EPF_EE_RATE?.value ?? '0.12');
     const epfEpsRate = new Decimal(resolvedConfig.EPF_EPS_RATE?.value ?? '0.0833');
@@ -421,7 +424,7 @@ export class PaysheetXlsxGenerator {
       );
       const tDedInt = toInt(line.totalDeductions);
       const netPayInt = toInt(line.netPay);
-      const absentInt = dayDivisor - payableDaysNum;
+      const absentInt = Math.max(0, dayDivisor - payableDaysNum);
 
       totalPayableDays += payableDaysNum;
       totalEarnedBasic += earnedBasic;
@@ -485,7 +488,7 @@ export class PaysheetXlsxGenerator {
       });
 
       const qCell = row.getCell(17);
-      qCell.value = { formula: `${dayDivisor}-E${r}`, result: absentInt };
+      qCell.value = { formula: `MAX(0,${dayDivisor}-E${r})`, result: absentInt };
     });
 
     // Blank bordered separator row
@@ -742,6 +745,7 @@ export class PaysheetXlsxGenerator {
     const pfStartRow = 6;
     let pfTotalDays = 0;
     let pfTotalEpfWage = 0;
+    let pfTotalEpsWage = 0;
     let pfTotalEdliWage = 0;
     let pfTotalEe = 0;
     let pfTotalErDiff = 0;
@@ -757,11 +761,12 @@ export class PaysheetXlsxGenerator {
 
       const daysNum = toDecimalNumber(line.payableDays);
       const epfWageNum = toInt(line.epfWage);
+      const epsWageNum = toInt(line.epsWage);
       const edliWageNum = toInt(line.edliWage);
       const eeNum = toInt(line.eeEpf);
       const epsNum = toInt(line.erEps);
       const erDiffNum = toInt(line.erEpfDiff);
-      const ncpNum = dayDivisor - daysNum;
+      const ncpNum = daysNum <= 0 ? daysInMonth : Math.max(0, dayDivisor - daysNum);
       const uanNum = emp.uan ? Number(String(emp.uan).trim()) : '';
 
       const pfOnActualWages = Boolean(trail.pfOnActualWages ?? emp.pfOnActualWages);
@@ -772,6 +777,7 @@ export class PaysheetXlsxGenerator {
 
       pfTotalDays += daysNum;
       pfTotalEpfWage += epfWageNum;
+      pfTotalEpsWage += epsWageNum;
       pfTotalEdliWage += edliWageNum;
       pfTotalEe += eeNum;
       pfTotalErDiff += erDiffNum;
@@ -832,7 +838,10 @@ export class PaysheetXlsxGenerator {
       cH.border = cellBorder;
 
       const cI = row.getCell(9);
-      cI.value = { formula: `${dayDivisor}-D${r}`, result: ncpNum };
+      cI.value = {
+        formula: `IF(D${r}<=0,${daysInMonth},MAX(0,${dayDivisor}-D${r}))`,
+        result: ncpNum,
+      };
       cI.font = { name: 'Calibri', size: 11, bold: true };
       cI.alignment = { vertical: 'middle' };
       cI.border = cellBorder;
@@ -1191,25 +1200,79 @@ export class PaysheetXlsxGenerator {
       headcountStart: hcStartRow,
       accountStart: ac1Row,
       pfWagesRowNum,
+      pfTotalEpfWage,
+      pfTotalEpsWage,
       esiErRowNum,
     };
   }
 
   preview(context) {
-    const { ranges, headcountStart, accountStart, pfWagesRowNum, esiErRowNum } = this.buildWorkbook(context);
+    const {
+      wb,
+      ranges,
+      headcountStart,
+      accountStart,
+      pfWagesRowNum,
+      pfTotalEpfWage,
+      pfTotalEpsWage,
+      esiErRowNum,
+    } = this.buildWorkbook(context);
+
+    const fmtNum = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 
     // Read the same populated cells as the XLSX writer, including cached zero formula results.
     const value = (cell) => {
       if (cell.isMerged && cell.master !== cell) return null;
       return cell.formula ? cell.result : cell.value;
     };
+
+    const explainFormula = (formula, sheet, result) => {
+      let expr = formula
+        .replace(/([A-Za-z]+)!([A-Z]+)(\d+)/g, (_, sheetName, col, rowNum) => {
+          const target = wb.getWorksheet(sheetName);
+          if (!target) return `${sheetName}!${col}${rowNum}`;
+          const v = value(target.getCell(`${col}${rowNum}`));
+          return typeof v === 'number' ? fmtNum.format(v) : String(v ?? '');
+        })
+        .replace(/SUM\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)/g, (_, c1, r1, c2, r2) => {
+          const count = Math.abs(Number(r2) - Number(r1)) + 1;
+          return `SUM(${count} ${c1 === c2 ? 'rows' : 'cells'})`;
+        })
+        .replace(/\b([A-Z]{1,2})(\d+)\b/g, (match, col, rowNum) => {
+          const v = value(sheet.getCell(`${col}${rowNum}`));
+          return typeof v === 'number' ? fmtNum.format(v) : match;
+        })
+        .replace(/,0\)/g, ')')
+        .replace(/\*/g, ' × ')
+        .replace(/\//g, ' ÷ ')
+        .replace(/<=/g, ' ≤ ')
+        .replace(/-/g, ' − ')
+        .replace(/\+/g, ' + ');
+      const resText = typeof result === 'number' ? fmtNum.format(result) : String(result ?? '');
+      return `${expr} = ${resText}`;
+    };
+
+    const cellMeta = (cell, sheet) => {
+      if (cell.isMerged && cell.master !== cell) return null;
+      if (!cell.formula) return null;
+      return {
+        excel: `=${cell.formula}`,
+        explain: explainFormula(cell.formula, sheet, cell.result),
+      };
+    };
+
     const readRow = (sheet, r, width) =>
       Array.from({ length: width }, (_, i) => value(sheet.getCell(r, i + 1)));
+    const readFormulaRow = (sheet, r, width) =>
+      Array.from({ length: width }, (_, i) => cellMeta(sheet.getCell(r, i + 1), sheet));
+
     const sheets = {};
     for (const [key, { sheet, start, count, total, width }] of Object.entries(ranges)) {
       sheets[key] = {
         rows: Array.from({ length: count }, (_, i) => readRow(sheet, start + i, width)),
         total: readRow(sheet, total, width),
+        formulas: Array.from({ length: count }, (_, i) => readFormulaRow(sheet, start + i, width)),
+        totalFormulas: readFormulaRow(sheet, total, width),
       };
     }
 
@@ -1220,7 +1283,8 @@ export class PaysheetXlsxGenerator {
       ]);
     sheets.paysheet.summary = summary(ranges.paysheet.sheet, headcountStart, 4, 1, 3);
     sheets.epf.summary = [
-      ...summary(ranges.epf.sheet, pfWagesRowNum, 1, 2, 4),
+      ['EPF Wages', pfTotalEpfWage],
+      ['EPS Wages', pfTotalEpsWage],
       ...summary(ranges.epf.sheet, pfWagesRowNum, 1, 5, 6),
       ...summary(ranges.epf.sheet, accountStart, 5, 2, 4),
     ];

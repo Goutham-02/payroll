@@ -2,7 +2,7 @@ import { ERROR_CODES } from '@payroll/shared';
 import Decimal from 'decimal.js';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
-import { getLopBasisDays } from '../engine/payrollEngine.js';
+import { computeNcpDays, getLopBasisDays } from '../engine/payrollEngine.js';
 import { AppError, NotFoundError, ValidationError } from '../models/errors.js';
 import { AttendanceRepository } from '../repositories/AttendanceRepository.js';
 import { CompanyRepository } from '../repositories/CompanyRepository.js';
@@ -45,6 +45,7 @@ export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PA
 
   const payable = present.plus(paidLeave).plus(paidWeeklyOff).plus(holiday);
   let lop;
+  let ncp;
   if (raw.lopDays !== undefined && raw.lopDays !== null && raw.lopDays !== '') {
     lop = new Decimal(raw.lopDays);
     if (lop.isNegative()) {
@@ -55,11 +56,11 @@ export function computeAttendanceMetrics(raw, daysInMonth, weeklyOffPolicy = 'PA
         error: `Payable (${payable.toFixed(2)}) + LOP (${lop.toFixed(2)}) exceeds ${daysInMonth} days`,
       };
     }
+    ncp = payable.lte(0) ? maxDays : lop;
   } else {
     lop = Decimal.max(new Decimal(0), new Decimal(basisDays).minus(payable));
+    ncp = computeNcpDays(payable, basisDays, daysInMonth);
   }
-
-  const ncp = lop;
 
   return {
     daysInMonth: maxDays.toFixed(2),
@@ -81,7 +82,8 @@ export function normalizeLegacyAttendance(entry, daysInMonth, basisDays) {
     return entry;
   }
   const lop = Decimal.max(0, new Decimal(basisDays).minus(entry.payableDays)).toFixed(2);
-  return { ...entry, lopDays: lop, ncpDays: lop };
+  const ncp = computeNcpDays(entry.payableDays, basisDays, daysInMonth).toFixed(2);
+  return { ...entry, lopDays: lop, ncpDays: ncp };
 }
 
 export function parseAttendanceSheet(buffer, fileName, headerRowIndex = 1) {

@@ -2,7 +2,7 @@ import * as XLSX from 'xlsx';
 import { describe, expect, it } from 'vitest';
 import { EcrTxtGenerator } from '../../src/generators/EcrTxtGenerator.js';
 import { EsicContributionXlsGenerator } from '../../src/generators/EsicContributionXlsGenerator.js';
-import { amountToIndianWords } from '../../src/generators/PaysheetXlsxGenerator.js';
+import { amountToIndianWords, PaysheetXlsxGenerator } from '../../src/generators/PaysheetXlsxGenerator.js';
 import { ESIC_XLS_CONFIG } from '../../src/generators/reportFormats.config.js';
 import { validateReportPreFlight } from '../../src/generators/ReportPreFlightValidator.js';
 
@@ -212,5 +212,74 @@ describe('Report Generators & Pre-Flight Validation', () => {
     );
     expect(amountToIndianWords(0)).toBe('Rupees Zero only.');
     expect(amountToIndianWords(10500000)).toBe('Rupees One Crore Five Lakh only.');
+  });
+
+  it('builds workbook preview with EPF/EPS wages summary, non-negative NCP (30 when absent all 26 days), and cell formula metadata', () => {
+    const gen = new PaysheetXlsxGenerator();
+    const preview = gen.preview({
+      company,
+      run: { ...run, daysInMonth: 30 },
+      lines: [
+        {
+          ...lines[0],
+          payableDays: '30.00',
+          grossWages: '18000.00',
+          totalDeductions: '1440.00',
+          formulaTrailJson: {
+            ...lines[0].formulaTrailJson,
+            earningsRates: { BASIC: '12000', HRA: '6000' },
+          },
+          earningsBreakdownJson: { BASIC: '12000', HRA: '6000' },
+        },
+        {
+          ...lines[1],
+          payableDays: '0.00',
+          grossWages: '15000.00',
+          totalDeductions: '0.00',
+          formulaTrailJson: {
+            ...lines[1].formulaTrailJson,
+            earningsRates: { BASIC: '10000', HRA: '5000' },
+          },
+          earningsBreakdownJson: { BASIC: '0', HRA: '0' },
+        },
+        {
+          ...lines[2],
+          payableDays: '26.00',
+          grossWages: '35000.00',
+          totalDeductions: '3340.00',
+          formulaTrailJson: {
+            ...lines[2].formulaTrailJson,
+            earningsRates: { BASIC: '22000', HRA: '13000' },
+          },
+          earningsBreakdownJson: { BASIC: '22000', HRA: '13000' },
+        },
+      ],
+      employeesById,
+    });
+
+    // EPF summary includes both EPF Wages and EPS Wages
+    expect(preview.epf.summary.slice(0, 2)).toEqual([
+      ['EPF Wages', 34000],
+      ['EPS Wages', 27000],
+    ]);
+
+    // NCP days: 30 payable -> 0 (not -4); 0 payable -> 30 (daysInMonth); 26 payable -> 0
+    expect(preview.epf.rows[0][8]).toBe(0);
+    expect(preview.epf.rows[1][8]).toBe(30);
+    expect(preview.epf.rows[2][8]).toBe(0);
+
+    // Formula metadata present for calculated cells & totals
+    expect(preview.epf.formulas[0][8]).toEqual(
+      expect.objectContaining({
+        excel: expect.stringContaining('IF(D6<=0,30,MAX(0,26-D6))'),
+        explain: expect.stringContaining('= 0'),
+      }),
+    );
+    expect(preview.epf.totalFormulas[4]).toEqual(
+      expect.objectContaining({
+        excel: '=SUM(E6:E8)',
+        explain: 'SUM(3 rows) = 34,000',
+      }),
+    );
   });
 });

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 const amount = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('en-IN', { style: 'percent', maximumFractionDigits: 2 });
 
@@ -39,17 +41,36 @@ export function WorkbookPreview({ tab, sheet }) {
   const groups = columns(tab, sheet.rates);
   const label = tab === 'paysheet' ? 'Paysheet' : tab.toUpperCase();
   const lastIdentityColumn = tab === 'paysheet' ? 3 : 2;
-  function renderRow(row, index) {
+  const [hovered, setHovered] = useState(null);
+
+  const showFormula = (e, meta) => {
+    if (!meta) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    setHovered({ meta, rect });
+  };
+  const hideFormula = () => setHovered(null);
+
+  function renderRow(row, index, rowFormulas = []) {
     return (
       <tr key={index}>
-        {row.map((value, i) => (
-          <td
-            key={i}
-            className={`whitespace-nowrap border-t border-google-border px-3 py-2.5 ${i > lastIdentityColumn ? 'text-right tabular-nums' : 'text-left'}`}
-          >
-            {typeof value === 'number' && i > lastIdentityColumn ? amount.format(value) : value}
-          </td>
-        ))}
+        {row.map((value, i) => {
+          const meta = rowFormulas?.[i] ?? null;
+          const displayValue =
+            typeof value === 'number' && i > lastIdentityColumn ? amount.format(value) : value;
+          return (
+            <td
+              key={i}
+              tabIndex={meta ? 0 : undefined}
+              onMouseEnter={meta ? (e) => showFormula(e, meta) : undefined}
+              onMouseLeave={meta ? hideFormula : undefined}
+              onFocus={meta ? (e) => showFormula(e, meta) : undefined}
+              onBlur={meta ? hideFormula : undefined}
+              className={`whitespace-nowrap border-t border-google-border px-3 py-2.5 ${i > lastIdentityColumn ? 'text-right tabular-nums' : 'text-left'} ${meta ? 'cursor-help underline decoration-google-border decoration-dotted underline-offset-4 hover:bg-google-blueSoft/40 focus:bg-google-blueSoft/40 focus:outline-none' : ''}`}
+            >
+              {displayValue}
+            </td>
+          );
+        })}
       </tr>
     );
   }
@@ -93,7 +114,7 @@ export function WorkbookPreview({ tab, sheet }) {
           </thead>
           <tbody>
             {sheet.rows.length ? (
-              sheet.rows.map(renderRow)
+              sheet.rows.map((row, idx) => renderRow(row, idx, sheet.formulas?.[idx]))
             ) : (
               <tr>
                 <td
@@ -106,10 +127,27 @@ export function WorkbookPreview({ tab, sheet }) {
             )}
           </tbody>
           <tfoot className="bg-google-blueSoft font-semibold text-google-blueText">
-            {renderRow(sheet.total, 'total')}
+            {renderRow(sheet.total, 'total', sheet.totalFormulas)}
           </tfoot>
         </table>
       </div>
+      {hovered && (
+        <div
+          role="tooltip"
+          style={{
+            left: Math.min(Math.max(12, hovered.rect.left + hovered.rect.width / 2), window.innerWidth - 16),
+            top: hovered.rect.top > 96 ? hovered.rect.top - 8 : hovered.rect.bottom + 8,
+            transform:
+              hovered.rect.top > 96 ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
+          }}
+          className="pointer-events-none fixed z-50 max-w-xs rounded-xl border border-google-border bg-google-surface px-3 py-2 text-left text-xs shadow-lg"
+        >
+          <div className="font-medium text-google-text">{hovered.meta.explain}</div>
+          <div className="mt-1 font-mono text-[11px] text-google-textMuted">
+            {hovered.meta.excel}
+          </div>
+        </div>
+      )}
       <section className="border-t border-google-border p-4 sm:p-5">
         <h3 className="mb-3 text-sm font-semibold">
           {tab === 'paysheet'

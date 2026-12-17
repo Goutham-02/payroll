@@ -56,6 +56,12 @@ describe('Attendance calculations and spreadsheet parsing', () => {
     expect(computeAttendanceMetrics({ presentDays: 25, lopDays: 2 }, 30, 'PAID', 26).ncpDays).toBe('2.00');
   });
 
+  it('sets NCP days to calendar days in month when absent for all days, and never negative', () => {
+    expect(computeAttendanceMetrics({ presentDays: 0 }, 30, 'PAID', 26).ncpDays).toBe('30.00');
+    expect(computeAttendanceMetrics({ presentDays: 0 }, 31, 'PAID', 26).ncpDays).toBe('31.00');
+    expect(computeAttendanceMetrics({ presentDays: 31 }, 31, 'PAID', 26).ncpDays).toBe('0.00');
+  });
+
   it('corrects legacy automatic manual entries and preserves imported LOP values', () => {
     const entry = { source: 'MANUAL', payableDays: '25.00', lopDays: '5.00', ncpDays: '5.00' };
     expect(normalizeLegacyAttendance(entry, 30, 26).ncpDays).toBe('1.00');

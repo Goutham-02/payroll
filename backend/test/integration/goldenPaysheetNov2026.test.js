@@ -289,7 +289,7 @@ describe('Golden Acceptance Test: Paysheet Nov 2026 (NANDI MARKETING, TUMKUR)', 
         }
       }
       // Also Q helper formula
-      expect(resolveFormulaString(genPay.getCell(`Q${r}`))).toBe('26-E' + r);
+      expect(resolveFormulaString(genPay.getCell(`Q${r}`))).toBe('MAX(0,26-E' + r + ')');
     }
 
     // (b) Merged ranges check (excluding stray unused blank merges in ref PF documented in format-notes.md)
@@ -310,7 +310,11 @@ describe('Golden Acceptance Test: Paysheet Nov 2026 (NANDI MARKETING, TUMKUR)', 
         expect(String(resolveComputedValue(genPf.getCell(`${col}${r}`))), `PF!${col}${r}`)
           .toBe(String(resolveComputedValue(refPf.getCell(`${col}${r}`))));
         const refForm = resolveFormulaString(refPf.getCell(`${col}${r}`));
-        if (refForm) {
+        if (col === 'I') {
+          expect(resolveFormulaString(genPf.getCell(`${col}${r}`)), `PF formula ${col}${r}`).toBe(
+            `IF(D${r}<=0,30,MAX(0,26-D${r}))`,
+          );
+        } else if (refForm) {
           expect(resolveFormulaString(genPf.getCell(`${col}${r}`)), `PF formula ${col}${r}`).toBe(refForm);
         }
       }
