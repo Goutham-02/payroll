@@ -57,15 +57,14 @@ export function createApp(deps = {}) {
   app.set('trust proxy', 1);
   app.use(helmet());
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
-          callback(null, true);
-        } else {
-          callback(new Error(`Origin ${origin} is not allowed by CORS`));
-        }
-      },
-      credentials: true,
+    cors((req, callback) => {
+      const origin = req.get('origin');
+      const requestOrigin = req.get('host') ? `${req.protocol}://${req.get('host')}` : null;
+      if (!origin || origin === requestOrigin || allowedOrigins.includes(origin)) {
+        callback(null, { origin: true, credentials: true });
+      } else {
+        callback(new Error(`Origin ${origin} is not allowed by CORS`));
+      }
     }),
   );
 
