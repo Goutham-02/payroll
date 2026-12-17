@@ -45,6 +45,12 @@ jobs:
       - name: Prune dev dependencies
         run: npm prune --omit=dev
 
+      - name: Materialize workspace packages for App Service
+        run: |
+          rm -rf node_modules/@payroll/shared
+          mkdir -p node_modules/@payroll
+          cp -r packages/shared node_modules/@payroll/shared
+
       - name: Deploy to Azure App Service
         uses: azure/webapps-deploy@v3
         with:
