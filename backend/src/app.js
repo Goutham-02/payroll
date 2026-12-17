@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
@@ -145,6 +148,16 @@ export function createApp(deps = {}) {
       },
     });
   });
+
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const frontendDistDir = path.resolve(__dirname, '../../frontend/dist');
+  const frontendIndexHtml = path.join(frontendDistDir, 'index.html');
+  if (env.NODE_ENV === 'production' && fs.existsSync(frontendIndexHtml)) {
+    app.use(express.static(frontendDistDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(frontendIndexHtml);
+    });
+  }
 
   app.use(errorHandler);
 

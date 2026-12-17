@@ -9,6 +9,7 @@
     "frontend"
   ],
   "scripts": {
+    "start": "node backend/src/server.js",
     "dev": "concurrently -n api,web -c blue,green \"npm --workspace=backend run dev\" \"npm --workspace=frontend run dev\"",
     "build": "npm --workspace=frontend run build",
     "test": "npm --workspace=packages/shared run test && npm --workspace=backend run test",
