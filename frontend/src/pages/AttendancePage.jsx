@@ -18,6 +18,24 @@ const attendanceFields = [
   ['otHours', 'Overtime hours'],
 ];
 
+const totalFields = [...attendanceFields.map(([field]) => field), 'payableDays', 'lopDays'];
+
+function selectDays(event) {
+  event.currentTarget.select();
+}
+
+function handlePresentDaysTab(event) {
+  if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
+
+  const row = event.currentTarget.closest('tr');
+  const adjacentRow = event.shiftKey ? row.previousElementSibling : row.nextElementSibling;
+  const input = adjacentRow?.querySelector('input[name="presentDays"]:enabled');
+  if (!input) return;
+
+  event.preventDefault();
+  input.focus();
+}
+
 export function AttendancePage() {
   const {
     selectedCompanyId,
@@ -211,6 +229,10 @@ export function AttendancePage() {
   const canSave = canEdit && !isLocked && visibleRows.length > 0 && !importMutation.isPending;
 
   const updateCell = (empId, field, value) => {
+    if (field === 'presentDays') {
+      if (value.startsWith('.')) value = '0' + value;
+      if (!/^\d*(?:\.\d{0,2})?$/.test(value)) return;
+    }
     setSaveBanner(null);
     setEditedRows((prev) =>
       (prev ?? rows).map((row) => {
@@ -395,9 +417,16 @@ export function AttendancePage() {
                         {attendanceFields.map(([field, label]) => (
                           <td key={field} className="px-2 py-2">
                             <input
-                              type="number"
-                              step="0.5"
-                              min="0"
+                              name={field}
+                              {...(field === 'presentDays'
+                                ? {
+                                    type: 'text',
+                                    inputMode: 'decimal',
+                                    onFocus: selectDays,
+                                    onClick: selectDays,
+                                    onKeyDown: handlePresentDaysTab,
+                                  }
+                                : { type: 'number', step: '0.5', min: '0' })}
                               aria-label={`${label} for ${r.employeeName} (${r.employeeCode})`}
                               disabled={!canEdit || isLocked || saving || importMutation.isPending}
                               value={r[field]}
@@ -436,6 +465,19 @@ export function AttendancePage() {
                     );
                   })}
                 </tbody>
+                <tfoot className="bg-google-surfaceAlt text-xs font-semibold text-google-text">
+                  <tr className="[&>*]:border-t [&>*]:border-google-border [&>*]:px-3 [&>*]:py-3">
+                    <th scope="row" className="attendance-employee bg-google-surfaceAlt">
+                      Total ({visibleRows.length} {visibleRows.length === 1 ? 'employee' : 'employees'})
+                    </th>
+                    {totalFields.map((field) => (
+                      <td key={field} className="font-mono">
+                        {visibleRows.reduce((sum, row) => sum + Number(row[field] || 0), 0).toFixed(2)}
+                      </td>
+                    ))}
+                    <td />
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </Card>
