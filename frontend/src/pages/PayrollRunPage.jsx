@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { Calculator, CheckCircle2, Eye, Lock, Play, Unlock } from 'lucide-react';
+import { CheckCircle2, Eye, Lock, Play, Unlock } from 'lucide-react';
 import { useState } from 'react';
+import { PayrollBreakdown } from '../components/PayrollBreakdown';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { ActionLink, Button, Card, Input, StatusPill } from '../components/ui/Primitives';
 import { useWorkspace } from '../hooks/useWorkspace';
@@ -11,6 +12,12 @@ import { ApiClientError, apiRequest } from '../lib/apiClient';
 import { formatPayrollPeriod, payrollSteps } from '../lib/payrollWorkflow';
 
 const STEPS = ['Draft', 'Calculated', 'Verified', 'Approved', 'Locked'];
+
+function columnTotal(lines, field) {
+  // Sum in paise (or hundredths of a day) to preserve the displayed precision.
+  const total = lines.reduce((sum, line) => sum + Math.round(Number(line[field] ?? 0) * 100), 0);
+  return (total / 100).toFixed(2);
+}
 
 export function PayrollRunPage() {
   const { companies, selectedCompanyId, selectedMonth, selectedYear } = useWorkspace();
@@ -354,6 +361,27 @@ export function PayrollRunPage() {
                   ))
                 )}
               </tbody>
+              {lines.length > 0 && (
+                <tfoot className="border-t border-google-border bg-google-surfaceAlt font-semibold">
+                  <tr className="[&>*]:px-4 [&>*]:py-3">
+                    <th scope="row" colSpan={2}>
+                      Total ({lines.length} {lines.length === 1 ? 'employee' : 'employees'})
+                    </th>
+                    <td className="text-right font-mono text-xs">
+                      {columnTotal(lines, 'payableDays')}
+                    </td>
+                    {['earnedGross', 'eeEpf', 'eeEsi', 'pt'].map((field) => (
+                      <td key={field} className="text-right font-mono">
+                        ₹{columnTotal(lines, field)}
+                      </td>
+                    ))}
+                    <td className="text-right font-mono text-google-green">
+                      ₹{columnTotal(lines, 'netPay')}
+                    </td>
+                    <td />
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </Card>
@@ -412,69 +440,7 @@ export function PayrollRunPage() {
         onClose={() => setSelectedLine(null)}
         title={`Formula Trail — ${selectedLine?.employeeName ?? ''} (${selectedLine?.employeeCode ?? ''})`}
       >
-        {selectedLine && (
-          <div className="space-y-4 text-sm">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-2xl border border-google-border bg-google-canvas p-4">
-                <div className="text-xs font-semibold uppercase text-google-textMuted">
-                  Earnings Breakdown
-                </div>
-                <dl className="mt-2 space-y-1 text-xs">
-                  {Object.entries(selectedLine.earningsJson ?? {}).map(([k, v]) => (
-                    <div key={k} className="flex justify-between">
-                      <dt className="text-google-textMuted">{k}</dt>
-                      <dd className="font-mono font-medium">₹{v}</dd>
-                    </div>
-                  ))}
-                  <div className="flex justify-between border-t border-google-border pt-1 font-semibold">
-                    <dt>Earned Gross</dt>
-                    <dd className="font-mono">₹{selectedLine.earnedGross}</dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="rounded-2xl border border-google-border bg-google-canvas p-4">
-                <div className="text-xs font-semibold uppercase text-google-textMuted">
-                  Statutory & Deductions
-                </div>
-                <dl className="mt-2 space-y-1 text-xs">
-                  <div className="flex justify-between">
-                    <dt className="text-google-textMuted">EE EPF</dt>
-                    <dd className="font-mono">₹{selectedLine.eeEpf}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-google-textMuted">EE ESI</dt>
-                    <dd className="font-mono">₹{selectedLine.eeEsi}</dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-google-textMuted">Professional Tax</dt>
-                    <dd className="font-mono">₹{selectedLine.pt}</dd>
-                  </div>
-                  {Object.entries(selectedLine.deductionsJson ?? {}).map(([k, v]) => (
-                    <div key={k} className="flex justify-between">
-                      <dt className="text-google-textMuted">{k}</dt>
-                      <dd className="font-mono">₹{v}</dd>
-                    </div>
-                  ))}
-                  <div className="flex justify-between border-t border-google-border pt-1 font-semibold text-google-green">
-                    <dt>Net Pay</dt>
-                    <dd className="font-mono">₹{selectedLine.netPay}</dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-google-border bg-google-canvas p-4">
-              <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase text-google-textMuted">
-                <Calculator className="h-4 w-4" aria-hidden="true" />
-                Statutory Trail
-              </div>
-              <pre className="max-h-60 overflow-auto text-xs text-google-textMuted">
-                {JSON.stringify(selectedLine.formulaTrailJson, null, 2)}
-              </pre>
-            </div>
-          </div>
-        )}
+        {selectedLine && <PayrollBreakdown line={selectedLine} />}
       </ModalDialog>
 
       {/* Admin Unlock Modal */}

@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
 import {
   createBrowserRouter,
   createHashRouter,
@@ -29,14 +30,22 @@ import { UsersPage } from './pages/UsersPage';
 import { VerificationPage } from './pages/VerificationPage';
 import { masterRollPath } from './lib/navigation';
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 30_000,
-    },
-  },
-});
+function AuthenticatedWorkspace() {
+  // Keep cached data and late mutation callbacks local to this signed-in session.
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 30_000 } } }),
+  );
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceProvider>
+        <AppShell>
+          <Outlet />
+        </AppShell>
+      </WorkspaceProvider>
+    </QueryClientProvider>
+  );
+}
 
 function MasterRollRedirect({ section = '' }) {
   const { search, hash } = useLocation();
@@ -58,13 +67,7 @@ function ProtectedRoutes() {
     return <Navigate to="/login" replace />;
   }
 
-  return (
-    <WorkspaceProvider>
-      <AppShell>
-        <Outlet />
-      </AppShell>
-    </WorkspaceProvider>
-  );
+  return <AuthenticatedWorkspace key={user.id} />;
 }
 
 function AdminUsersRoute() {
@@ -102,11 +105,9 @@ const router = createRouter(
 export function App() {
   return (
     <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <RouterProvider router={router} />
-        </AuthProvider>
-      </QueryClientProvider>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
     </ThemeProvider>
   );
 }

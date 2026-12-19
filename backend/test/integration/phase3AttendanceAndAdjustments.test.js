@@ -216,6 +216,33 @@ describe('Phase 3 API: Attendance Mapping/Grid & Monthly Adjustments', () => {
     app = buildPhase3TestApp(store);
   });
 
+  it('distinguishes saved full attendance from defaults and empty runs by period', async () => {
+    const agent = request.agent(app);
+    await agent.post('/api/v1/auth/login').send({ username: 'cons-a', password: 'Qwerty@987' });
+    const path = `/api/v1/companies/${COMPANY_A_ID}/attendance`;
+    const period = { month: 1, year: 2027 };
+    const fresh = await agent.get(path).query(period);
+    expect(fresh.body.data.hasSavedAttendance).toBe(false);
+    expect(fresh.body.data.rows.map((row) => row.isSaved)).toEqual([false, false]);
+
+    await agent.put(path).send({
+      ...period,
+      entries: [{ employeeId: EMP_A1_ID, presentDays: 31, weeklyOffDays: 1 }],
+    }).expect(400);
+    const empty = await agent.get(path).query(period);
+    expect(empty.body.data.hasSavedAttendance).toBe(false);
+
+    await agent.put(path).send({
+      ...period,
+      entries: [{ employeeId: EMP_A1_ID, presentDays: 31 }],
+    }).expect(200);
+    const saved = await agent.get(path).query(period);
+    expect(saved.body.data.hasSavedAttendance).toBe(true);
+    expect(saved.body.data.rows.map((row) => row.isSaved)).toEqual([true, false]);
+    const otherYear = await agent.get(path).query({ month: 1, year: 2026 });
+    expect(otherYear.body.data.hasSavedAttendance).toBe(false);
+  });
+
   it('previews, maps, saves template, validates rows, and auto-applies template next month', async () => {
     const agent = request.agent(app);
     await agent.post('/api/v1/auth/login').send({ username: 'cons-a', password: 'Qwerty@987' });
@@ -255,6 +282,10 @@ describe('Phase 3 API: Attendance Mapping/Grid & Monthly Adjustments', () => {
     expect(importRes.body.data.skippedCount).toBe(3);
     expect(importRes.body.data.errors).toHaveLength(3);
 
+    const partial = await agent.get(`/api/v1/companies/${COMPANY_A_ID}/attendance?month=12&year=2026`);
+    expect(partial.body.data.hasSavedAttendance).toBe(true);
+    expect(partial.body.data.rows.map((row) => row.isSaved)).toEqual([true, false]);
+
     // Next month preview returns the saved template automatically
     const nextPreview = await agent
       .post(`/api/v1/companies/${COMPANY_A_ID}/attendance/preview`)
@@ -280,6 +311,10 @@ describe('Phase 3 API: Attendance Mapping/Grid & Monthly Adjustments', () => {
     });
     expect(gridSave.status).toBe(200);
     expect(gridSave.body.data.savedCount).toBe(2);
+
+    const grid = await agent.get(`/api/v1/companies/${COMPANY_A_ID}/attendance?month=12&year=2026`);
+    expect(grid.body.data.hasSavedAttendance).toBe(true);
+    expect(grid.body.data.rows.map((row) => row.isSaved)).toEqual([true, true]);
 
     const adjCreate = await agent.post(`/api/v1/companies/${COMPANY_A_ID}/adjustments`).send({
       month: 12,

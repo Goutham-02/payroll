@@ -182,6 +182,7 @@ export class AttendanceService {
           ? resolveAttendanceDays(entry, daysInMonth, basisDays)
           : entry;
       return {
+        isSaved: Boolean(entry),
         employeeId: emp.id,
         employeeCode: emp.employeeCode,
         employeeName: emp.name,
@@ -206,6 +207,7 @@ export class AttendanceService {
       daysInMonth,
       basisDays,
       weeklyOffPolicy: policy?.weeklyOffPolicy ?? 'PAID',
+      hasSavedAttendance: existingEntries.length > 0,
       runStatus: run?.status ?? 'DRAFT',
       defaultTemplate: templates.find((t) => t.isDefault) ?? templates[0] ?? null,
       templates,

@@ -1,7 +1,7 @@
 import { ESIC_ZERO_WAGE_REASON_CODES } from '@payroll/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useBeforeUnload, useBlocker, useSearchParams } from 'react-router-dom';
-import { Save, Upload } from 'lucide-react';
+import { Pencil, Save, Upload } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ModalDialog } from '../components/ui/ModalDialog';
 import { Button, Card, Input, StatusPill } from '../components/ui/Primitives';
@@ -18,7 +18,7 @@ const attendanceFields = [
   ['otHours', 'Overtime hours'],
 ];
 
-const totalFields = [...attendanceFields.map(([field]) => field), 'payableDays', 'lopDays'];
+const totalFields = [...attendanceFields.map(([field]) => field), 'payableDays', 'ncpDays'];
 
 function selectDays(event) {
   event.currentTarget.select();
@@ -37,20 +37,27 @@ function handlePresentDaysTab(event) {
 }
 
 export function AttendancePage() {
-  const {
-    selectedCompanyId,
-    selectedMonth,
-    selectedYear,
-    companies,
-    registerChangeGuard,
-    requestWorkspaceChange,
-  } = useWorkspace();
+  const { selectedCompanyId, selectedMonth, selectedYear } = useWorkspace();
+  const [params] = useSearchParams();
+  const employeeId = params.get('employee');
+  // A draft, edit permission and import preview belong to just one view.
+  return (
+    <AttendanceGrid
+      key={JSON.stringify([selectedCompanyId, selectedYear, selectedMonth, employeeId])}
+      employeeId={employeeId}
+    />
+  );
+}
+
+function AttendanceGrid({ employeeId }) {
+  const { selectedCompanyId, selectedMonth, selectedYear, companies, registerChangeGuard } =
+    useWorkspace();
   const { user } = useAuth();
   const canEdit = ['ADMIN', 'CONSULTANT', 'DATA_ENTRY'].includes(user.role);
   const queryClient = useQueryClient();
 
-  const [params] = useSearchParams();
-  const employeeId = params.get('employee');
+  const [editing, setEditing] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [editedRows, setEditedRows] = useState(null);
   const dirty = editedRows !== null;
   const [saveBanner, setSaveBanner] = useState(null);
@@ -107,13 +114,14 @@ export function AttendancePage() {
   const [saveTemplateName, setSaveTemplateName] = useState('Default Monthly Sheet');
   const [importResult, setImportResult] = useState(null);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey: ['attendance-grid', selectedCompanyId, selectedMonth, selectedYear],
     queryFn: () =>
       apiRequest(
         `/companies/${selectedCompanyId}/attendance?month=${selectedMonth}&year=${selectedYear}`,
       ),
     enabled: Boolean(selectedCompanyId),
+    refetchOnMount: 'always',
   });
 
   const rows = editedRows ?? data?.rows ?? [];
@@ -122,7 +130,18 @@ export function AttendancePage() {
   const basisDays = data?.basisDays ?? daysInMonth;
   const isLocked = data?.runStatus === 'LOCKED';
 
+  const needsEdit = data?.hasSavedAttendance && !editing;
+  const canModify = canEdit && !isLocked && data && !isError && !isFetching;
+
+  const cancelEditing = () => {
+    setEditedRows(null);
+    setEditing(false);
+    setDiscardOpen(false);
+    setErrorMsg(null);
+  };
+
   const refreshAttendance = async () => {
+    cancelEditing();
     await Promise.all([
       ...['attendance-grid', 'payroll-run', 'reports'].map((key) =>
         queryClient.invalidateQueries({
@@ -131,7 +150,6 @@ export function AttendancePage() {
       ),
       queryClient.invalidateQueries({ queryKey: ['payroll-pending', selectedMonth, selectedYear] }),
     ]);
-    setEditedRows(null);
   };
 
   const previewMutation = useMutation({
@@ -190,9 +208,10 @@ export function AttendancePage() {
     },
     onSuccess: async (res) => {
       setImportResult(res);
-      await refreshAttendance();
+      if (res.importedCount > 0) await refreshAttendance();
     },
     onError: (err) => {
+      if (err.code === 'RUN_LOCKED') void refetch();
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Attendance import failed');
     },
   });
@@ -222,13 +241,17 @@ export function AttendancePage() {
       await refreshAttendance();
     },
     onError: (err) => {
+      if (err.code === 'RUN_LOCKED') void refetch();
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Failed to save attendance');
     },
   });
   const saving = saveGridMutation.isPending;
-  const canSave = canEdit && !isLocked && visibleRows.length > 0 && !importMutation.isPending;
+  const busy = saving || importMutation.isPending;
+  const writable = canModify && !needsEdit && !busy;
+  const canSave = writable && visibleRows.length > 0;
 
   const updateCell = (empId, field, value) => {
+    if (!writable) return;
     if (field === 'presentDays') {
       if (value.startsWith('.')) value = '0' + value;
       if (!/^\d*(?:\.\d{0,2})?$/.test(value)) return;
@@ -279,6 +302,12 @@ export function AttendancePage() {
           <p className="mt-1 text-sm text-google-textMuted">
             {period}
             {data && ` · ${daysInMonth} calendar days · Pay is based on ${basisDays} days`}
+            {!isLocked && data && (needsEdit || !canEdit) && (
+              <>
+                {' '}
+                · <StatusPill tone="neutral">Read only</StatusPill>
+              </>
+            )}
             {isLocked && (
               <>
                 {' '}
@@ -287,39 +316,67 @@ export function AttendancePage() {
             )}
           </p>
         </div>
-        {canEdit && (
+        {canEdit && data && visibleRows.length > 0 && (
           <div className="flex flex-wrap items-center gap-2.5">
             {dirty && (
               <span role="status" className="text-sm font-medium text-google-amber">
                 Unsaved changes
               </span>
             )}
-            <Button
-              variant="secondary"
-              disabled={!data || isLocked || saving || importMutation.isPending}
-              onClick={() =>
-                requestWorkspaceChange(() => {
-                  setErrorMsg(null);
-                  setFile(null);
-                  setPreviewData(null);
-                  setImportResult(null);
-                  setImportOpen(true);
-                })
-              }
-            >
-              <Upload className="h-4 w-4" aria-hidden="true" />
-              Import attendance
-            </Button>
-            <Button
-              disabled={!canSave || saving}
-              onClick={() => {
-                setErrorMsg(null);
-                saveGridMutation.mutate();
-              }}
-            >
-              <Save className="h-4 w-4" aria-hidden="true" />
-              {saving ? 'Saving…' : 'Save attendance'}
-            </Button>
+            {(editing || dirty) && (
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => (dirty ? setDiscardOpen(true) : cancelEditing())}
+              >
+                Cancel
+              </Button>
+            )}
+            {!isLocked &&
+              (needsEdit ? (
+                <Button
+                  disabled={!canModify || busy}
+                  onClick={() => {
+                    setEditing(true);
+                    setSaveBanner(null);
+                    setErrorMsg(null);
+                  }}
+                >
+                  <Pencil size={16} aria-hidden="true" />
+                  Edit attendance
+                </Button>
+              ) : (
+                <>
+                  {!employeeId && (
+                    <Button
+                      variant="secondary"
+                      disabled={!writable || dirty}
+                      title={dirty ? 'Save or cancel your changes before importing' : undefined}
+                      onClick={() => {
+                        setErrorMsg(null);
+                        setSaveBanner(null);
+                        setFile(null);
+                        setPreviewData(null);
+                        setImportResult(null);
+                        setImportOpen(true);
+                      }}
+                    >
+                      <Upload className="h-4 w-4" aria-hidden="true" />
+                      Import attendance
+                    </Button>
+                  )}
+                  <Button
+                    disabled={!canSave}
+                    onClick={() => {
+                      setErrorMsg(null);
+                      saveGridMutation.mutate();
+                    }}
+                  >
+                    <Save className="h-4 w-4" aria-hidden="true" />
+                    {saving ? 'Saving…' : 'Save attendance'}
+                  </Button>
+                </>
+              ))}
           </div>
         )}
       </div>
@@ -377,7 +434,7 @@ export function AttendancePage() {
             >
               <table className="text-left text-sm">
                 <caption id="att-grid-caption" className="visually-hidden">
-                  Editable monthly attendance and LOP grid
+                  Monthly attendance and NCP days
                 </caption>
                 <thead className="border-b border-google-border text-xs uppercase text-google-textMuted">
                   <tr>
@@ -393,7 +450,7 @@ export function AttendancePage() {
                       Payable
                     </th>
                     <th scope="col" className="px-3 py-3">
-                      Loss of pay
+                      NCP days
                     </th>
                     <th scope="col" className="px-3 py-3">
                       Zero-Wage Reason
@@ -413,6 +470,9 @@ export function AttendancePage() {
                           <span className="block font-mono text-xs text-google-textMuted">
                             {r.employeeCode}
                           </span>
+                          {data.hasSavedAttendance && !r.isSaved && (
+                            <span className="block text-xs text-google-amber">Not saved</span>
+                          )}
                         </th>
                         {attendanceFields.map(([field, label]) => (
                           <td key={field} className="px-2 py-2">
@@ -428,7 +488,7 @@ export function AttendancePage() {
                                   }
                                 : { type: 'number', step: '0.5', min: '0' })}
                               aria-label={`${label} for ${r.employeeName} (${r.employeeCode})`}
-                              disabled={!canEdit || isLocked || saving || importMutation.isPending}
+                              disabled={!writable}
                               value={r[field]}
                               onChange={(e) => updateCell(r.employeeId, field, e.target.value)}
                               className="w-20 rounded-lg border border-google-border bg-google-surface px-2 py-1 text-right font-mono text-xs text-google-text"
@@ -441,12 +501,12 @@ export function AttendancePage() {
                           </span>
                         </td>
                         <td className="px-3 py-2 font-mono text-xs text-google-textMuted">
-                          {r.lopDays}
+                          {r.ncpDays}
                         </td>
                         <td className="px-2 py-2">
                           <select
                             aria-label={`Zero-wage reason for ${r.employeeName} (${r.employeeCode})`}
-                            disabled={!canEdit || isLocked || saving || importMutation.isPending}
+                            disabled={!writable}
                             value={r.esiZeroWageReasonCode ?? ''}
                             onChange={(e) =>
                               updateCell(r.employeeId, 'esiZeroWageReasonCode', e.target.value)
@@ -468,11 +528,14 @@ export function AttendancePage() {
                 <tfoot className="bg-google-surfaceAlt text-xs font-semibold text-google-text">
                   <tr className="[&>*]:border-t [&>*]:border-google-border [&>*]:px-3 [&>*]:py-3">
                     <th scope="row" className="attendance-employee bg-google-surfaceAlt">
-                      Total ({visibleRows.length} {visibleRows.length === 1 ? 'employee' : 'employees'})
+                      Total ({visibleRows.length}{' '}
+                      {visibleRows.length === 1 ? 'employee' : 'employees'})
                     </th>
                     {totalFields.map((field) => (
                       <td key={field} className="font-mono">
-                        {visibleRows.reduce((sum, row) => sum + Number(row[field] || 0), 0).toFixed(2)}
+                        {visibleRows
+                          .reduce((sum, row) => sum + Number(row[field] || 0), 0)
+                          .toFixed(2)}
                       </td>
                     ))}
                     <td />
@@ -494,6 +557,25 @@ export function AttendancePage() {
           </Link>
         </div>
       )}
+
+      <ModalDialog
+        open={discardOpen}
+        onClose={() => setDiscardOpen(false)}
+        title="Discard attendance changes?"
+        maxWidthClass="max-w-lg"
+      >
+        <p className="text-sm text-google-textMuted">
+          Your unsaved edits for {firm?.name} in {period} will be lost.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button variant="secondary" onClick={() => setDiscardOpen(false)}>
+            Keep changes
+          </Button>
+          <Button variant="danger" onClick={cancelEditing}>
+            Discard changes
+          </Button>
+        </div>
+      </ModalDialog>
 
       <ModalDialog
         open={confirmChange}
@@ -543,7 +625,7 @@ export function AttendancePage() {
       <ModalDialog
         open={importOpen}
         onClose={() => {
-          if (!importMutation.isPending) setImportOpen(false);
+          if (!importMutation.isPending && !previewMutation.isPending) setImportOpen(false);
         }}
         title="Import attendance"
       >
@@ -553,105 +635,106 @@ export function AttendancePage() {
               {errorMsg}
             </p>
           )}
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label htmlFor="att-file" className="mb-1 block text-xs font-medium">
-                Excel / CSV File
-              </label>
-              <input
-                id="att-file"
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                disabled={previewMutation.isPending || importMutation.isPending}
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
-                  setErrorMsg(null);
-                  setPreviewData(null);
-                  setImportResult(null);
-                  setFile(f);
-                  if (f) previewMutation.mutate(f);
-                }}
-                className="block w-full text-xs text-google-text"
-              />
-            </div>
-            <div>
-              <label htmlFor="att-hdr-row" className="mb-1 block text-xs font-medium">
-                Header Row #
-              </label>
-              <Input
-                id="att-hdr-row"
-                type="number"
-                min="1"
-                disabled={previewMutation.isPending || importMutation.isPending}
-                value={headerRowIndex}
-                onChange={(e) => {
-                  setHeaderRowIndex(Number(e.target.value) || 1);
-                  setPreviewData(null);
-                }}
-              />
-            </div>
-          </div>
-
-          {previewData && (
-            <div className="space-y-4 rounded-2xl border border-google-border bg-google-canvas p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase text-google-textMuted">
-                  Column Mapping ({previewData.totalDataRows} rows detected)
-                </span>
-                {previewData.defaultTemplate && (
-                  <StatusPill tone="blue">
-                    Auto-mapped from: {previewData.defaultTemplate.name}
-                  </StatusPill>
-                )}
+          <fieldset disabled={!writable || previewMutation.isPending} className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
+                <label htmlFor="att-file" className="mb-1 block text-xs font-medium">
+                  Excel / CSV File
+                </label>
+                <input
+                  id="att-file"
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  disabled={previewMutation.isPending || importMutation.isPending}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    setErrorMsg(null);
+                    setPreviewData(null);
+                    setImportResult(null);
+                    setFile(f);
+                    if (f) previewMutation.mutate(f);
+                  }}
+                  className="block w-full text-xs text-google-text"
+                />
               </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                {[
-                  ['employeeCode', 'Employee Code *'],
-                  ['presentDays', 'Present Days *'],
-                  ['paidLeaveDays', 'Paid Leave Days'],
-                  ['weeklyOffDays', 'Weekly Off Days'],
-                  ['holidayDays', 'Holiday Days'],
-                  ['lopDays', 'LOP Days (optional)'],
-                  ['otHours', 'OT Hours'],
-                  ['esiZeroWageReasonCode', 'ESIC Zero-Wage Code'],
-                ].map(([fieldKey, label]) => (
-                  <div key={fieldKey}>
-                    <label htmlFor={`map-${fieldKey}`} className="mb-1 block text-xs font-medium">
-                      {label}
-                    </label>
-                    <select
-                      id={`map-${fieldKey}`}
-                      value={mapping[fieldKey]}
-                      onChange={(e) =>
-                        setMapping((prev) => ({ ...prev, [fieldKey]: e.target.value }))
-                      }
-                      className="w-full rounded-lg border border-google-border bg-google-surface px-2.5 py-1.5 text-xs text-google-text"
-                    >
-                      <option value="">-- Not mapped --</option>
-                      {previewData.headers.map((h) => (
-                        <option key={h} value={h}>
-                          {h}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
-
               <div>
-                <label htmlFor="save-tpl" className="mb-1 block text-xs font-medium">
-                  Save mapping template for next month (optional)
+                <label htmlFor="att-hdr-row" className="mb-1 block text-xs font-medium">
+                  Header Row #
                 </label>
                 <Input
-                  id="save-tpl"
-                  value={saveTemplateName}
-                  onChange={(e) => setSaveTemplateName(e.target.value)}
+                  id="att-hdr-row"
+                  type="number"
+                  min="1"
+                  disabled={previewMutation.isPending || importMutation.isPending}
+                  value={headerRowIndex}
+                  onChange={(e) => {
+                    setHeaderRowIndex(Number(e.target.value) || 1);
+                    setPreviewData(null);
+                  }}
                 />
               </div>
             </div>
-          )}
 
+            {previewData && (
+              <div className="space-y-4 rounded-2xl border border-google-border bg-google-canvas p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase text-google-textMuted">
+                    Column Mapping ({previewData.totalDataRows} rows detected)
+                  </span>
+                  {previewData.defaultTemplate && (
+                    <StatusPill tone="blue">
+                      Auto-mapped from: {previewData.defaultTemplate.name}
+                    </StatusPill>
+                  )}
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {[
+                    ['employeeCode', 'Employee Code *'],
+                    ['presentDays', 'Present Days *'],
+                    ['paidLeaveDays', 'Paid Leave Days'],
+                    ['weeklyOffDays', 'Weekly Off Days'],
+                    ['holidayDays', 'Holiday Days'],
+                    ['lopDays', 'LOP Days (optional)'],
+                    ['otHours', 'OT Hours'],
+                    ['esiZeroWageReasonCode', 'ESIC Zero-Wage Code'],
+                  ].map(([fieldKey, label]) => (
+                    <div key={fieldKey}>
+                      <label htmlFor={`map-${fieldKey}`} className="mb-1 block text-xs font-medium">
+                        {label}
+                      </label>
+                      <select
+                        id={`map-${fieldKey}`}
+                        value={mapping[fieldKey]}
+                        onChange={(e) =>
+                          setMapping((prev) => ({ ...prev, [fieldKey]: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-google-border bg-google-surface px-2.5 py-1.5 text-xs text-google-text"
+                      >
+                        <option value="">-- Not mapped --</option>
+                        {previewData.headers.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <label htmlFor="save-tpl" className="mb-1 block text-xs font-medium">
+                    Save mapping template for next month (optional)
+                  </label>
+                  <Input
+                    id="save-tpl"
+                    value={saveTemplateName}
+                    onChange={(e) => setSaveTemplateName(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+          </fieldset>
           {importResult && (
             <div className="space-y-2 rounded-2xl border border-google-border bg-google-canvas p-4">
               <div className="flex gap-2">
@@ -676,7 +759,7 @@ export function AttendancePage() {
           <div className="flex justify-end gap-2">
             <Button
               variant="secondary"
-              disabled={importMutation.isPending}
+              disabled={importMutation.isPending || previewMutation.isPending}
               onClick={() => setImportOpen(false)}
             >
               Close
@@ -684,7 +767,7 @@ export function AttendancePage() {
             {file && !previewData && (
               <Button
                 variant="secondary"
-                disabled={previewMutation.isPending}
+                disabled={!writable || previewMutation.isPending}
                 onClick={() => {
                   setErrorMsg(null);
                   previewMutation.mutate(file);
@@ -695,6 +778,7 @@ export function AttendancePage() {
             )}
             <Button
               disabled={
+                !writable ||
                 !file ||
                 !previewData ||
                 !mapping.employeeCode ||

@@ -1,3 +1,4 @@
+import { payrollPeriodSchema } from '@payroll/shared';
 import { useQuery } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { apiRequest } from '../lib/apiClient';
@@ -5,12 +6,25 @@ import { useAuth } from './useAuth';
 
 const WorkspaceContext = createContext(null);
 
+function loadWorkspace(key) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key));
+    const period = payrollPeriodSchema.safeParse(saved);
+    if (period.success) return { ...period.data, companyId: saved.companyId };
+  } catch {
+    // Storage may be blocked or contain invalid JSON.
+  }
+  const now = new Date();
+  return { month: now.getMonth() + 1, year: now.getFullYear(), companyId: '' };
+}
+
 export function WorkspaceProvider({ children }) {
   const { user } = useAuth();
-  const now = new Date();
-  const [selectedCompanyId, setSelectedCompanyId] = useState('');
-  const [selectedMonth, setSelectedMonth] = useState(now.getMonth() + 1);
-  const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const storageKey = `payroll.workspace.${user.id}`;
+  const [initial] = useState(() => loadWorkspace(storageKey));
+  const [preferredCompanyId, setSelectedCompanyId] = useState(initial.companyId);
+  const [selectedMonth, setSelectedMonth] = useState(initial.month);
+  const [selectedYear, setSelectedYear] = useState(initial.year);
   const changeGuard = useRef(null);
   const registerChangeGuard = useCallback((guard) => {
     changeGuard.current = guard;
@@ -29,11 +43,21 @@ export function WorkspaceProvider({ children }) {
     enabled: Boolean(user),
   });
 
+  const selectedCompanyId = companies.some((company) => company.id === preferredCompanyId)
+    ? preferredCompanyId
+    : (companies[0]?.id ?? '');
+
   useEffect(() => {
-    if (companies.length > 0 && !companies.some((c) => c.id === selectedCompanyId)) {
-      setSelectedCompanyId(companies[0].id);
+    if (!selectedCompanyId) return;
+    try {
+      sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({ companyId: selectedCompanyId, month: selectedMonth, year: selectedYear }),
+      );
+    } catch {
+      // Keep the workspace usable when browser storage is unavailable.
     }
-  }, [companies, selectedCompanyId]);
+  }, [storageKey, selectedCompanyId, selectedMonth, selectedYear]);
 
   return (
     <WorkspaceContext.Provider
